@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.provider.OpenableColumns
+import androidx.core.view.WindowInsetsControllerCompat
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.BaseActivityEventListener
@@ -305,6 +306,26 @@ class InfoStackSystemModule(reactContext: ReactApplicationContext) :
       promise.resolve(true)
     } catch (e: Exception) {
       promise.reject("SHARE_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun setSystemBarAppearance(isDark: Boolean, promise: Promise) {
+    val activity = reactApplicationContext.currentActivity
+    if (activity == null) {
+      promise.resolve(false)
+      return
+    }
+    activity.runOnUiThread {
+      try {
+        val window = activity.window
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDark
+        controller.isAppearanceLightNavigationBars = !isDark
+        promise.resolve(true)
+      } catch (_: Exception) {
+        promise.resolve(false)
+      }
     }
   }
 

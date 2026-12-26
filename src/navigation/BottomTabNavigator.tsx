@@ -1,7 +1,6 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Home, Search, Settings, Star } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootTabParamList } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { HomeScreen } from '../screens/Home/HomeScreen';
@@ -31,10 +30,11 @@ function renderTabIcon(
 
 export function BottomTabNavigator() {
   const { theme } = useTheme();
-  const insets = useSafeAreaInsets();
 
   return (
     <Tab.Navigator
+      // Bottom system navigation inset is handled once by the root SafeAreaView in AppNavigator
+      safeAreaInsets={{ bottom: 0 }}
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: theme.colors.primary,
@@ -44,8 +44,8 @@ export function BottomTabNavigator() {
           backgroundColor: theme.colors.tabBar,
           borderTopColor: theme.colors.border,
           borderTopWidth: 1,
-          height: 62 + insets.bottom,
-          paddingBottom: Math.max(insets.bottom, 8),
+          height: 64,
+          paddingBottom: 10,
           paddingTop: 8,
           elevation: 8,
         },

@@ -1,6 +1,6 @@
 import React from 'react';
-import { StatusBar, StyleSheet, View, ViewStyle } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar, StyleSheet, ViewStyle } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 
 interface ScreenContainerProps {
@@ -9,31 +9,25 @@ interface ScreenContainerProps {
   withBottomInset?: boolean;
 }
 
-export function ScreenContainer({
-  children,
-  style,
-  withBottomInset = false,
-}: ScreenContainerProps) {
+/**
+ * Top safe area (status bar) is handled here; bottom/left/right system
+ * navigation bar insets are handled once at the root in AppNavigator.
+ */
+export function ScreenContainer({ children, style }: ScreenContainerProps) {
   const { theme } = useTheme();
-  const insets = useSafeAreaInsets();
 
   return (
-    <View
+    <SafeAreaView
+      edges={['top']}
       style={[
         styles.container,
-        {
-          backgroundColor: theme.colors.background,
-          paddingTop: insets.top,
-          paddingBottom: withBottomInset ? insets.bottom : 0,
-        },
+        { backgroundColor: theme.colors.background },
         style,
       ]}
     >
-      <StatusBar
-        barStyle={theme.isDark ? 'light-content' : 'dark-content'}
-      />
+      <StatusBar barStyle={theme.isDark ? 'light-content' : 'dark-content'} />
       {children}
-    </View>
+    </SafeAreaView>
   );
 }
 

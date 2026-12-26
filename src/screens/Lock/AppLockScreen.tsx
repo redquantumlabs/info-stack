@@ -83,7 +83,7 @@ export function AppLockScreen() {
         {
           backgroundColor: theme.colors.background,
           paddingTop: insets.top + 30,
-          paddingBottom: Math.max(insets.bottom + 24, 32),
+          paddingBottom: 28,
         },
       ]}
     >

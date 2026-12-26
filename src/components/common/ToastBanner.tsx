@@ -1,6 +1,5 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useTheme } from '../../context/ThemeContext';
@@ -8,7 +7,6 @@ import { useInfoStackStore } from '../../store/useInfoStackStore';
 
 export function ToastBanner() {
   const { theme } = useTheme();
-  const insets = useSafeAreaInsets();
   const toast = useInfoStackStore(state => state.toast);
   const clearToast = useInfoStackStore(state => state.clearToast);
 
@@ -35,7 +33,7 @@ export function ToastBanner() {
       entering={FadeInDown.duration(180)}
       exiting={FadeOutDown.duration(160)}
       pointerEvents="box-none"
-      style={[styles.wrap, { bottom: Math.max(insets.bottom + 76, 86) }]}
+      style={styles.wrap}
     >
       <Pressable
         onPress={clearToast}
@@ -63,6 +61,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
+    bottom: 78,
     alignItems: 'center',
     zIndex: 999,
   },

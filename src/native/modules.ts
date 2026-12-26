@@ -67,6 +67,7 @@ export interface InfoStackSystemNative {
   ): Promise<SaveDocumentResult>;
   openDocument(): Promise<OpenDocumentResult>;
   shareText(title: string, text: string): Promise<boolean>;
+  setSystemBarAppearance(isDark: boolean): Promise<boolean>;
   getAppInfo(): Promise<AppInfo>;
 }
 

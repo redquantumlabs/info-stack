@@ -32,6 +32,8 @@ export function ActionSheetModal({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType="slide"
       onRequestClose={onClose}
     >
@@ -44,7 +46,7 @@ export function ActionSheetModal({
             styles.sheet,
             {
               backgroundColor: theme.colors.surfaceElevated,
-              paddingBottom: Math.max(insets.bottom + 12, 20),
+              paddingBottom: Math.max(insets.bottom + 16, 24),
             },
           ]}
         >

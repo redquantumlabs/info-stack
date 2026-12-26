@@ -1,10 +1,12 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import {
   DarkTheme,
   DefaultTheme,
   NavigationContainer,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import { useInfoStackStore } from '../store/useInfoStackStore';
@@ -44,25 +46,36 @@ export function AppNavigator() {
   }
 
   return (
-    <NavigationContainer theme={navTheme}>
-      <Stack.Navigator
-        screenOptions={{
-          headerShown: false,
-          animation: 'slide_from_right',
-          contentStyle: { backgroundColor: theme.colors.background },
-        }}
-      >
-        <Stack.Screen name="MainTabs" component={BottomTabNavigator} />
-        <Stack.Screen name="CategoryForm" component={CategoryFormScreen} />
-        <Stack.Screen name="CategoryDetail" component={CategoryDetailScreen} />
-        <Stack.Screen name="ItemForm" component={ItemFormScreen} />
-        <Stack.Screen name="ItemDetail" component={ItemDetailScreen} />
-        <Stack.Screen name="FieldForm" component={FieldFormScreen} />
-        <Stack.Screen name="PinSetup" component={PinSetupScreen} />
-        <Stack.Screen name="BackupRestore" component={BackupRestoreScreen} />
-      </Stack.Navigator>
-      {isLocked ? <AppLockScreen /> : null}
-      <ToastBanner />
-    </NavigationContainer>
+    <SafeAreaView
+      edges={['bottom', 'left', 'right']}
+      style={[styles.safeRoot, { backgroundColor: theme.colors.tabBar }]}
+    >
+      <NavigationContainer theme={navTheme}>
+        <Stack.Navigator
+          screenOptions={{
+            headerShown: false,
+            animation: 'slide_from_right',
+            contentStyle: { backgroundColor: theme.colors.background },
+          }}
+        >
+          <Stack.Screen name="MainTabs" component={BottomTabNavigator} />
+          <Stack.Screen name="CategoryForm" component={CategoryFormScreen} />
+          <Stack.Screen name="CategoryDetail" component={CategoryDetailScreen} />
+          <Stack.Screen name="ItemForm" component={ItemFormScreen} />
+          <Stack.Screen name="ItemDetail" component={ItemDetailScreen} />
+          <Stack.Screen name="FieldForm" component={FieldFormScreen} />
+          <Stack.Screen name="PinSetup" component={PinSetupScreen} />
+          <Stack.Screen name="BackupRestore" component={BackupRestoreScreen} />
+        </Stack.Navigator>
+        {isLocked ? <AppLockScreen /> : null}
+        <ToastBanner />
+      </NavigationContainer>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  safeRoot: {
+    flex: 1,
+  },
+});

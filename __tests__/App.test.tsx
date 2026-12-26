@@ -32,6 +32,7 @@ NativeModules.InfoStackSystem = {
   saveDocument: jest.fn(async () => ({ saved: false, cancelled: true })),
   openDocument: jest.fn(async () => ({ opened: false, cancelled: true })),
   shareText: jest.fn(async () => true),
+  setSystemBarAppearance: jest.fn(async () => true),
   getAppInfo: jest.fn(async () => ({
     appName: 'InfoStack',
     packageName: 'rql.infostack.com',
