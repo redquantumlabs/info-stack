@@ -1,0 +1,43 @@
+export interface IconOption {
+  key: string;
+  label: string;
+}
+
+export const ICON_OPTIONS: IconOption[] = [
+  { key: 'folder', label: 'Folder' },
+  { key: 'globe', label: 'Web' },
+  { key: 'share-2', label: 'Social' },
+  { key: 'landmark', label: 'Bank' },
+  { key: 'credit-card', label: 'Card' },
+  { key: 'wallet', label: 'Wallet' },
+  { key: 'shield', label: 'Security' },
+  { key: 'lock', label: 'Lock' },
+  { key: 'key-round', label: 'Key' },
+  { key: 'user', label: 'Personal' },
+  { key: 'briefcase', label: 'Work' },
+  { key: 'building-2', label: 'Office' },
+  { key: 'mail', label: 'Email' },
+  { key: 'message-circle', label: 'Chat' },
+  { key: 'phone', label: 'Phone' },
+  { key: 'smartphone', label: 'Mobile' },
+  { key: 'laptop', label: 'Laptop' },
+  { key: 'server', label: 'Server' },
+  { key: 'database', label: 'Data' },
+  { key: 'cloud', label: 'Cloud' },
+  { key: 'shopping-bag', label: 'Shopping' },
+  { key: 'heart', label: 'Health' },
+  { key: 'home', label: 'Home' },
+  { key: 'car', label: 'Vehicle' },
+  { key: 'plane', label: 'Travel' },
+  { key: 'graduation-cap', label: 'Study' },
+  { key: 'book-open', label: 'Docs' },
+  { key: 'file-text', label: 'Note' },
+  { key: 'bookmark', label: 'Bookmark' },
+  { key: 'star', label: 'Star' },
+  { key: 'tag', label: 'Tag' },
+  { key: 'camera', label: 'Media' },
+  { key: 'music', label: 'Music' },
+  { key: 'code-2', label: 'Dev' },
+  { key: 'receipt', label: 'Bills' },
+  { key: 'wifi', label: 'Network' },
+];
