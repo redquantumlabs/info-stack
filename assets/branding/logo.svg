@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+
+  <defs>
+    <linearGradient id="coralTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <linearGradient id="paperTop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F1F5F9"/>
+    </linearGradient>
+    <filter id="shCard" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#0F172A" flood-opacity="0.22"/>
+    </filter>
+    <filter id="shFront" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#0F172A" flood-opacity="0.26"/>
+    </filter>
+  </defs>
+
+  <g transform="translate(512 512) scale(1.46) translate(-495 -512)">
+
+  <!-- Bottom back sheet (slate) -->
+  <g filter="url(#shCard)">
+    <rect x="250" y="256" width="440" height="492" rx="56" fill="#3F3F46" transform="rotate(-7 470 502)"/>
+  </g>
+
+  <!-- Middle sheet (warm stone grey) -->
+  <g filter="url(#shCard)">
+    <rect x="282" y="268" width="446" height="496" rx="56" fill="#D4D4D8" transform="rotate(-2.5 505 516)"/>
+  </g>
+
+  <!-- Front hero sheet (crisp white with subtle border so it pops on white too) -->
+  <g filter="url(#shFront)">
+    <rect x="312" y="284" width="456" height="502" rx="58" fill="url(#paperTop)"/>
+    <rect x="313.5" y="285.5" width="453" height="499" rx="56.5" fill="none" stroke="#CBD5E1" stroke-width="3"/>
+    <!-- Coral bookmark ribbon -->
+    <path d="M618 284 H696 V422 L657 390 L618 422 Z" fill="url(#coralTop)"/>
+    <!-- Minimalist content lines -->
+    <circle cx="408" cy="396" r="32" fill="#18181B"/>
+    <circle cx="408" cy="382" r="5" fill="#FFFFFF"/>
+    <rect x="403.5" y="392" width="9" height="18" rx="4.5" fill="#FFFFFF"/>
+    <rect x="462" y="382" width="118" height="28" rx="14" fill="#18181B" opacity="0.88"/>
+    <rect x="376" y="486" width="328" height="28" rx="14" fill="#71717A" opacity="0.38"/>
+    <rect x="376" y="544" width="290" height="28" rx="14" fill="#71717A" opacity="0.30"/>
+    <rect x="376" y="602" width="224" height="28" rx="14" fill="#71717A" opacity="0.24"/>
+    <rect x="376" y="676" width="136" height="38" rx="19" fill="url(#coralTop)"/>
+  </g>
+
+  </g>
+</svg>
