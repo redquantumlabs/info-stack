@@ -118,7 +118,7 @@ export function PinSetupScreen() {
             label="Current PIN"
             value={currentPin}
             onChangeText={setCurrentPin}
-            placeholder="Enter current PIN"
+            placeholder="Current PIN"
             keyboardType="numeric"
             secureTextEntry
             maxLength={6}

@@ -131,7 +131,7 @@ export function CategoryFormScreen() {
                 setError(null);
               }
             }}
-            placeholder="e.g. Social Media, Banking, Work"
+            placeholder="Category Name"
             error={error}
             maxLength={60}
             autoFocus={!existing}

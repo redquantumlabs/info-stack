@@ -58,7 +58,7 @@ export function ItemFormScreen() {
           setIcon(item.icon);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [itemId]);
 
   const selectedCategory = categories.find(c => c.id === categoryId);
@@ -165,7 +165,7 @@ export function ItemFormScreen() {
               setError(null);
             }
           }}
-          placeholder="e.g. Google, HDFC Bank, Passport"
+          placeholder="Item Name"
           error={error}
           maxLength={70}
           autoFocus={!itemId}

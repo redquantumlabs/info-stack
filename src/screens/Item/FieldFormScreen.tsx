@@ -54,7 +54,7 @@ export function FieldFormScreen() {
           setIsSensitive(field.isSensitive);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [fieldId]);
 
   const meta = getFieldTypeMeta(fieldType);
@@ -125,7 +125,7 @@ export function FieldFormScreen() {
               setLabelError(null);
             }
           }}
-          placeholder="e.g. Email, Username, IFSC, Password, Notes"
+          placeholder="Field Label"
           error={labelError}
           maxLength={60}
           autoFocus={!fieldId}
