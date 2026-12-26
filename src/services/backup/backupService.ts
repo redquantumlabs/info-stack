@@ -1,8 +1,11 @@
+import { InfoStackSystem } from '../../native/modules';
 import {
-  InfoStackDatabase,
-  InfoStackSystem,
-  TransactionStatement,
-} from '../../native/modules';
+  loadDataSnapshot,
+  mutateData,
+  StoredCategory,
+  StoredField,
+  StoredItem,
+} from '../../storage/localStore';
 import { BackupPayload, BackupSummary, FieldType } from '../../types';
 import { getBackupFilename } from '../../utils/format';
 import {
@@ -43,26 +46,27 @@ export async function exportBackup(options: {
   password?: string;
 }): Promise<ExportBackupResult> {
   const appInfo = await InfoStackSystem.getAppInfo();
-  const categories = await InfoStackDatabase.query<
-    BackupPayload['categories'][number]
-  >('SELECT * FROM categories ORDER BY display_order ASC, created_at ASC');
-  const items = await InfoStackDatabase.query<BackupPayload['items'][number]>(
-    'SELECT * FROM items ORDER BY display_order ASC, created_at ASC',
+  const snapshot = await loadDataSnapshot();
+
+  const categories = [...snapshot.categories].sort(
+    (a, b) => a.display_order - b.display_order || a.created_at - b.created_at,
   );
-  const rawFields = await InfoStackDatabase.query<
-    BackupPayload['fields'][number]
-  >('SELECT * FROM fields ORDER BY display_order ASC, created_at ASC');
+  const items = [...snapshot.items].sort(
+    (a, b) => a.display_order - b.display_order || a.created_at - b.created_at,
+  );
+  const rawFields = [...snapshot.fields].sort(
+    (a, b) => a.display_order - b.display_order || a.created_at - b.created_at,
+  );
 
   const fields: BackupPayload['fields'] = [];
   for (const f of rawFields) {
     const isSensitive = f.is_sensitive === 1 || f.field_type === 'password';
     if (!isSensitive) {
-      fields.push(f);
+      fields.push({ ...f });
     } else if (options.includeSecrets) {
       const plain = f.value ? await decryptFieldValue(f.value) : '';
       fields.push({ ...f, value: plain, is_sensitive: 1 });
     } else {
-      // Never export plaintext passwords in unencrypted backups
       fields.push({ ...f, value: '', is_sensitive: 1 });
     }
   }
@@ -81,7 +85,9 @@ export async function exportBackup(options: {
   let content = JSON.stringify(payload, null, 2);
   if (options.includeSecrets) {
     if (!options.password || options.password.length < 4) {
-      throw new Error('Password must be at least 4 characters for encrypted backups.');
+      throw new Error(
+        'Password must be at least 4 characters for encrypted backups.',
+      );
     }
     content = await encryptBackupPayload(content, options.password);
   }
@@ -227,116 +233,86 @@ export async function applyRestore(
   payload: BackupPayload,
   mode: 'merge' | 'replace',
 ): Promise<void> {
-  const statements: TransactionStatement[] = [];
-
-  if (mode === 'replace') {
-    statements.push({ sql: 'DELETE FROM fields' });
-    statements.push({ sql: 'DELETE FROM items' });
-    statements.push({ sql: 'DELETE FROM categories' });
-  }
-
-  for (const c of payload.categories) {
-    statements.push({
-      sql: `INSERT INTO categories (id, name, description, icon, color, is_favorite, display_order, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-              name = excluded.name,
-              description = excluded.description,
-              icon = excluded.icon,
-              color = excluded.color,
-              is_favorite = excluded.is_favorite,
-              display_order = excluded.display_order,
-              updated_at = excluded.updated_at`,
-      params: [
-        c.id,
-        c.name,
-        c.description ?? null,
-        c.icon || 'folder',
-        c.color || '#5267E8',
-        c.is_favorite ? 1 : 0,
-        Number(c.display_order) || 0,
-        Number(c.created_at) || Date.now(),
-        Number(c.updated_at) || Date.now(),
-      ],
-    });
-  }
-
-  for (const i of payload.items) {
-    statements.push({
-      sql: `INSERT INTO items (id, category_id, name, description, icon, is_favorite, display_order, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-              category_id = excluded.category_id,
-              name = excluded.name,
-              description = excluded.description,
-              icon = excluded.icon,
-              is_favorite = excluded.is_favorite,
-              display_order = excluded.display_order,
-              updated_at = excluded.updated_at`,
-      params: [
-        i.id,
-        i.category_id,
-        i.name,
-        i.description ?? null,
-        i.icon || 'file-text',
-        i.is_favorite ? 1 : 0,
-        Number(i.display_order) || 0,
-        Number(i.created_at) || Date.now(),
-        Number(i.updated_at) || Date.now(),
-      ],
-    });
-  }
-
+  const encryptedFields: StoredField[] = [];
   for (const f of payload.fields) {
     const isSensitive = f.is_sensitive === 1 || f.field_type === 'password';
     const storedValue =
       isSensitive && f.value ? await encryptFieldValue(f.value) : f.value;
-
-    // On merge, if backup excluded secrets and existing record already has a secret, preserve it
-    if (mode === 'merge' && isSensitive && !f.value && !payload.includesSecrets) {
-      statements.push({
-        sql: `INSERT OR IGNORE INTO fields (id, item_id, label, value, field_type, is_sensitive, display_order, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        params: [
-          f.id,
-          f.item_id,
-          f.label,
-          '',
-          f.field_type,
-          1,
-          Number(f.display_order) || 0,
-          Number(f.created_at) || Date.now(),
-          Number(f.updated_at) || Date.now(),
-        ],
-      });
-    } else {
-      statements.push({
-        sql: `INSERT INTO fields (id, item_id, label, value, field_type, is_sensitive, display_order, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-              ON CONFLICT(id) DO UPDATE SET
-                item_id = excluded.item_id,
-                label = excluded.label,
-                value = excluded.value,
-                field_type = excluded.field_type,
-                is_sensitive = excluded.is_sensitive,
-                display_order = excluded.display_order,
-                updated_at = excluded.updated_at`,
-        params: [
-          f.id,
-          f.item_id,
-          f.label,
-          storedValue,
-          f.field_type,
-          isSensitive ? 1 : 0,
-          Number(f.display_order) || 0,
-          Number(f.created_at) || Date.now(),
-          Number(f.updated_at) || Date.now(),
-        ],
-      });
-    }
+    encryptedFields.push({
+      id: f.id,
+      item_id: f.item_id,
+      label: f.label,
+      value: storedValue,
+      field_type: f.field_type,
+      is_sensitive: isSensitive ? 1 : 0,
+      display_order: Number(f.display_order) || 0,
+      created_at: Number(f.created_at) || Date.now(),
+      updated_at: Number(f.updated_at) || Date.now(),
+    });
   }
 
-  await InfoStackDatabase.runTransaction(statements);
+  await mutateData(draft => {
+    if (mode === 'replace') {
+      draft.categories = [];
+      draft.items = [];
+      draft.fields = [];
+    }
+
+    const catMap = new Map<string, StoredCategory>(
+      draft.categories.map(c => [c.id, c]),
+    );
+    for (const c of payload.categories) {
+      catMap.set(c.id, {
+        id: c.id,
+        name: c.name,
+        description: c.description ?? null,
+        icon: c.icon || 'folder',
+        color: c.color || '#5267E8',
+        is_favorite: c.is_favorite ? 1 : 0,
+        display_order: Number(c.display_order) || 0,
+        created_at: Number(c.created_at) || Date.now(),
+        updated_at: Number(c.updated_at) || Date.now(),
+      });
+    }
+    draft.categories = Array.from(catMap.values());
+
+    const itemMap = new Map<string, StoredItem>(
+      draft.items.map(i => [i.id, i]),
+    );
+    for (const i of payload.items) {
+      itemMap.set(i.id, {
+        id: i.id,
+        category_id: i.category_id,
+        name: i.name,
+        description: i.description ?? null,
+        icon: i.icon || 'file-text',
+        is_favorite: i.is_favorite ? 1 : 0,
+        display_order: Number(i.display_order) || 0,
+        created_at: Number(i.created_at) || Date.now(),
+        updated_at: Number(i.updated_at) || Date.now(),
+      });
+    }
+    draft.items = Array.from(itemMap.values());
+
+    const fieldMap = new Map<string, StoredField>(
+      draft.fields.map(f => [f.id, f]),
+    );
+    for (const f of encryptedFields) {
+      const existing = fieldMap.get(f.id);
+      if (
+        mode === 'merge' &&
+        existing &&
+        f.is_sensitive === 1 &&
+        !f.value &&
+        !payload.includesSecrets
+      ) {
+        // Preserve existing encrypted secret when merging an unencrypted backup
+        continue;
+      }
+      fieldMap.set(f.id, f);
+    }
+    draft.fields = Array.from(fieldMap.values());
+  });
 }
 
 export async function pickBackupDocument() {

@@ -1,43 +1,9 @@
-import { InfoStackDatabase } from '../../native/modules';
-import { FieldType, SearchFilter, SearchResult } from '../../types';
-
-interface CategorySearchRow {
-  id: string;
-  name: string;
-  description: string | null;
-  icon: string;
-  color: string;
-}
-
-interface ItemSearchRow {
-  id: string;
-  category_id: string;
-  name: string;
-  description: string | null;
-  icon: string;
-  category_name: string;
-  category_color: string;
-  category_icon: string;
-}
-
-interface FieldSearchRow {
-  id: string;
-  item_id: string;
-  label: string;
-  value: string;
-  field_type: FieldType;
-  is_sensitive: number;
-  item_name: string;
-  item_icon: string;
-  category_id: string;
-  category_name: string;
-  category_color: string;
-  category_icon: string;
-}
+import { loadDataSnapshot } from '../../storage/localStore';
+import { SearchFilter, SearchResult } from '../../types';
 
 /**
  * Searches categories, child items, field labels, and NON-SENSITIVE field values.
- * Password / sensitive field values are never queried as plaintext and never returned in previews.
+ * Password / sensitive field values are never matched and never returned in previews.
  */
 export async function searchAll(
   rawQuery: string,
@@ -47,21 +13,25 @@ export async function searchAll(
   if (!trimmed) {
     return [];
   }
-  const lower = trimmed.toLowerCase();
-  const pattern = `%${trimmed}%`;
+  const needle = trimmed.toLowerCase();
+  const data = await loadDataSnapshot();
+  const catMap = new Map(data.categories.map(c => [c.id, c]));
+  const itemMap = new Map(data.items.map(i => [i.id, i]));
   const results: SearchResult[] = [];
 
   if (filter === 'all' || filter === 'categories') {
-    const categories = await InfoStackDatabase.query<CategorySearchRow>(
-      `SELECT id, name, description, icon, color
-       FROM categories
-       WHERE name LIKE ? COLLATE NOCASE
-          OR COALESCE(description, '') LIKE ? COLLATE NOCASE
-       ORDER BY name COLLATE NOCASE ASC
-       LIMIT 50`,
-      [pattern, pattern],
-    );
-    for (const c of categories) {
+    const matched = data.categories
+      .filter(
+        c =>
+          c.name.toLowerCase().includes(needle) ||
+          (c.description ?? '').toLowerCase().includes(needle),
+      )
+      .sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+      )
+      .slice(0, 50);
+
+    for (const c of matched) {
       results.push({
         kind: 'category',
         id: c.id,
@@ -69,67 +39,79 @@ export async function searchAll(
         categoryName: c.name,
         categoryColor: c.color,
         categoryIcon: c.icon,
-        matchedIn: c.name.toLowerCase().includes(lower) ? 'name' : 'description',
+        matchedIn: c.name.toLowerCase().includes(needle)
+          ? 'name'
+          : 'description',
       });
     }
   }
 
   if (filter === 'all' || filter === 'items') {
-    const items = await InfoStackDatabase.query<ItemSearchRow>(
-      `SELECT i.id, i.category_id, i.name, i.description, i.icon,
-              c.name AS category_name, c.color AS category_color, c.icon AS category_icon
-       FROM items i
-       INNER JOIN categories c ON c.id = i.category_id
-       WHERE i.name LIKE ? COLLATE NOCASE
-          OR COALESCE(i.description, '') LIKE ? COLLATE NOCASE
-       ORDER BY i.name COLLATE NOCASE ASC
-       LIMIT 80`,
-      [pattern, pattern],
-    );
-    for (const i of items) {
+    const matched = data.items
+      .filter(
+        i =>
+          i.name.toLowerCase().includes(needle) ||
+          (i.description ?? '').toLowerCase().includes(needle),
+      )
+      .sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+      )
+      .slice(0, 80);
+
+    for (const i of matched) {
+      const cat = catMap.get(i.category_id);
+      if (!cat) {
+        continue;
+      }
       results.push({
         kind: 'item',
         id: i.id,
-        categoryId: i.category_id,
-        categoryName: i.category_name,
-        categoryColor: i.category_color,
-        categoryIcon: i.category_icon,
+        categoryId: cat.id,
+        categoryName: cat.name,
+        categoryColor: cat.color,
+        categoryIcon: cat.icon,
         itemId: i.id,
         itemName: i.name,
         itemIcon: i.icon,
-        matchedIn: i.name.toLowerCase().includes(lower) ? 'name' : 'description',
+        matchedIn: i.name.toLowerCase().includes(needle)
+          ? 'name'
+          : 'description',
       });
     }
   }
 
   if (filter === 'all' || filter === 'fields') {
-    const fields = await InfoStackDatabase.query<FieldSearchRow>(
-      `SELECT f.id, f.item_id, f.label, f.value, f.field_type, f.is_sensitive,
-              i.name AS item_name, i.icon AS item_icon,
-              c.id AS category_id, c.name AS category_name,
-              c.color AS category_color, c.icon AS category_icon
-       FROM fields f
-       INNER JOIN items i ON i.id = f.item_id
-       INNER JOIN categories c ON c.id = i.category_id
-       WHERE f.label LIKE ? COLLATE NOCASE
-          OR (f.is_sensitive = 0 AND f.field_type != 'password' AND f.value LIKE ? COLLATE NOCASE)
-       ORDER BY c.name COLLATE NOCASE ASC, i.name COLLATE NOCASE ASC, f.display_order ASC
-       LIMIT 100`,
-      [pattern, pattern],
-    );
-    for (const f of fields) {
+    const matched = data.fields
+      .filter(f => {
+        const sensitive = f.is_sensitive === 1 || f.field_type === 'password';
+        if (f.label.toLowerCase().includes(needle)) {
+          return true;
+        }
+        return !sensitive && f.value.toLowerCase().includes(needle);
+      })
+      .slice(0, 100);
+
+    for (const f of matched) {
+      const item = itemMap.get(f.item_id);
+      if (!item) {
+        continue;
+      }
+      const cat = catMap.get(item.category_id);
+      if (!cat) {
+        continue;
+      }
       const sensitive = f.is_sensitive === 1 || f.field_type === 'password';
-      const labelMatched = f.label.toLowerCase().includes(lower);
+      const labelMatched = f.label.toLowerCase().includes(needle);
       results.push({
         kind: 'field',
         id: f.id,
-        categoryId: f.category_id,
-        categoryName: f.category_name,
-        categoryColor: f.category_color,
-        categoryIcon: f.category_icon,
-        itemId: f.item_id,
-        itemName: f.item_name,
-        itemIcon: f.item_icon,
+        categoryId: cat.id,
+        categoryName: cat.name,
+        categoryColor: cat.color,
+        categoryIcon: cat.icon,
+        itemId: item.id,
+        itemName: item.name,
+        itemIcon: item.icon,
         fieldLabel: f.label,
         fieldValuePreview: sensitive ? '••••••••' : f.value,
         fieldType: f.field_type,

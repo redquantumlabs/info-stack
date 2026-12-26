@@ -53,8 +53,6 @@ export function HomeScreen() {
   );
   const deleteCategory = useInfoStackStore(state => state.deleteCategory);
   const reorderCategories = useInfoStackStore(state => state.reorderCategories);
-  const loadSampleData = useInfoStackStore(state => state.loadSampleData);
-  const skipSampleData = useInfoStackStore(state => state.skipSampleData);
 
   const [menuCategory, setMenuCategory] = useState<Category | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
@@ -259,20 +257,7 @@ export function HomeScreen() {
             title="Start Your InfoStack"
             subtitle="Organize accounts, banking details, notes, and custom records with unlimited categories, items, and fields."
             actionLabel="Create Your First Category"
-            onAction={() => {
-              skipSampleData().catch(() => {});
-              stackNav.navigate('CategoryForm', {});
-            }}
-            secondaryLabel={
-              !settings.hasSeenOnboarding ? 'Load Fictional Sample Data' : undefined
-            }
-            onSecondaryAction={
-              !settings.hasSeenOnboarding
-                ? () => {
-                    loadSampleData().catch(() => {});
-                  }
-                : undefined
-            }
+            onAction={() => stackNav.navigate('CategoryForm', {})}
           />
         }
       />

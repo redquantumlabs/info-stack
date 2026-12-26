@@ -38,8 +38,6 @@ interface InfoStackState {
     key: K,
     value: AppSettings[K],
   ) => Promise<void>;
-  loadSampleData: () => Promise<void>;
-  skipSampleData: () => Promise<void>;
   clearAllData: () => Promise<void>;
 
   // Categories
@@ -157,7 +155,7 @@ export const useInfoStackStore = create<InfoStackState>((set, get) => ({
       });
     } catch {
       set({ initialized: true, loading: false });
-      get().showToast('Could not initialize local database.', 'error');
+      get().showToast('Could not initialize local storage.', 'error');
     }
   },
 
@@ -204,7 +202,7 @@ export const useInfoStackStore = create<InfoStackState>((set, get) => ({
   },
 
   updateSetting: async (key, value) => {
-    await settingsRepo.saveSetting(key, value as string | number | boolean | null);
+    await settingsRepo.saveSetting(key, value);
     set(state => ({
       settings: { ...state.settings, [key]: value },
     }));
@@ -214,22 +212,6 @@ export const useInfoStackStore = create<InfoStackState>((set, get) => ({
     if (key === 'categorySort' || key === 'itemSort') {
       await get().refreshAll();
     }
-  },
-
-  loadSampleData: async () => {
-    await settingsRepo.seedSampleData();
-    set(state => ({
-      settings: { ...state.settings, hasSeenOnboarding: true },
-    }));
-    await get().refreshAll();
-    get().showToast('Sample data loaded (fictional entries)', 'success');
-  },
-
-  skipSampleData: async () => {
-    await settingsRepo.saveSetting('hasSeenOnboarding', true);
-    set(state => ({
-      settings: { ...state.settings, hasSeenOnboarding: true },
-    }));
   },
 
   clearAllData: async () => {

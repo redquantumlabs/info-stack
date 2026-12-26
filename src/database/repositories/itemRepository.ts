@@ -1,25 +1,41 @@
-import { InfoStackDatabase, TransactionStatement } from '../../native/modules';
+import {
+  loadDataSnapshot,
+  mutateData,
+  StoredCategory,
+  StoredItem,
+} from '../../storage/localStore';
 import { Item, SortOption } from '../../types';
 import { generateId } from '../../utils/id';
 import { encryptFieldValue } from '../../services/encryption/encryptionService';
-import { getFieldsByItemId } from './fieldRepository';
 
-interface ItemRow {
-  id: string;
-  category_id: string;
-  name: string;
-  description: string | null;
-  icon: string;
-  is_favorite: number;
-  display_order: number;
-  created_at: number;
-  updated_at: number;
-  field_count?: number;
-  category_name?: string;
-  category_color?: string;
+function sortItems(list: StoredItem[], sort: SortOption): StoredItem[] {
+  const copy = [...list];
+  switch (sort) {
+    case 'name_asc':
+      return copy.sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+      );
+    case 'name_desc':
+      return copy.sort((a, b) =>
+        b.name.localeCompare(a.name, undefined, { sensitivity: 'base' }),
+      );
+    case 'created_desc':
+      return copy.sort((a, b) => b.created_at - a.created_at);
+    case 'updated_desc':
+      return copy.sort((a, b) => b.updated_at - a.updated_at);
+    case 'custom':
+    default:
+      return copy.sort(
+        (a, b) => a.display_order - b.display_order || a.created_at - b.created_at,
+      );
+  }
 }
 
-function mapRow(row: ItemRow): Item {
+function mapItem(
+  row: StoredItem,
+  fieldCount: number,
+  category?: StoredCategory,
+): Item {
   return {
     id: row.id,
     categoryId: row.category_id,
@@ -30,71 +46,52 @@ function mapRow(row: ItemRow): Item {
     displayOrder: row.display_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    fieldCount: row.field_count ?? 0,
-    categoryName: row.category_name,
-    categoryColor: row.category_color,
+    fieldCount,
+    categoryName: category?.name,
+    categoryColor: category?.color,
   };
-}
-
-function orderClause(sort: SortOption): string {
-  switch (sort) {
-    case 'name_asc':
-      return 'i.name COLLATE NOCASE ASC';
-    case 'name_desc':
-      return 'i.name COLLATE NOCASE DESC';
-    case 'created_desc':
-      return 'i.created_at DESC';
-    case 'updated_desc':
-      return 'i.updated_at DESC';
-    case 'custom':
-    default:
-      return 'i.display_order ASC, i.created_at ASC';
-  }
 }
 
 export async function getItemsByCategory(
   categoryId: string,
   sort: SortOption = 'custom',
 ): Promise<Item[]> {
-  const rows = await InfoStackDatabase.query<ItemRow>(
-    `SELECT i.*, c.name AS category_name, c.color AS category_color, COUNT(f.id) AS field_count
-     FROM items i
-     INNER JOIN categories c ON c.id = i.category_id
-     LEFT JOIN fields f ON f.item_id = i.id
-     WHERE i.category_id = ?
-     GROUP BY i.id
-     ORDER BY ${orderClause(sort)}`,
-    [categoryId],
+  const data = await loadDataSnapshot();
+  const category = data.categories.find(c => c.id === categoryId);
+  const fieldCounts = new Map<string, number>();
+  for (const f of data.fields) {
+    fieldCounts.set(f.item_id, (fieldCounts.get(f.item_id) ?? 0) + 1);
+  }
+  const filtered = data.items.filter(i => i.category_id === categoryId);
+  return sortItems(filtered, sort).map(i =>
+    mapItem(i, fieldCounts.get(i.id) ?? 0, category),
   );
-  return rows.map(mapRow);
 }
 
 export async function getItemById(id: string): Promise<Item | null> {
-  const rows = await InfoStackDatabase.query<ItemRow>(
-    `SELECT i.*, c.name AS category_name, c.color AS category_color, COUNT(f.id) AS field_count
-     FROM items i
-     INNER JOIN categories c ON c.id = i.category_id
-     LEFT JOIN fields f ON f.item_id = i.id
-     WHERE i.id = ?
-     GROUP BY i.id`,
-    [id],
-  );
-  return rows.length > 0 ? mapRow(rows[0]) : null;
+  const data = await loadDataSnapshot();
+  const row = data.items.find(i => i.id === id);
+  if (!row) {
+    return null;
+  }
+  const category = data.categories.find(c => c.id === row.category_id);
+  const fieldCount = data.fields.filter(f => f.item_id === id).length;
+  return mapItem(row, fieldCount, category);
 }
 
 export async function getFavoriteItems(
   sort: SortOption = 'custom',
 ): Promise<Item[]> {
-  const rows = await InfoStackDatabase.query<ItemRow>(
-    `SELECT i.*, c.name AS category_name, c.color AS category_color, COUNT(f.id) AS field_count
-     FROM items i
-     INNER JOIN categories c ON c.id = i.category_id
-     LEFT JOIN fields f ON f.item_id = i.id
-     WHERE i.is_favorite = 1
-     GROUP BY i.id
-     ORDER BY ${orderClause(sort)}`,
+  const data = await loadDataSnapshot();
+  const catMap = new Map(data.categories.map(c => [c.id, c]));
+  const fieldCounts = new Map<string, number>();
+  for (const f of data.fields) {
+    fieldCounts.set(f.item_id, (fieldCounts.get(f.item_id) ?? 0) + 1);
+  }
+  const favs = data.items.filter(i => i.is_favorite === 1);
+  return sortItems(favs, sort).map(i =>
+    mapItem(i, fieldCounts.get(i.id) ?? 0, catMap.get(i.category_id)),
   );
-  return rows.map(mapRow);
 }
 
 export async function createItem(input: {
@@ -104,48 +101,30 @@ export async function createItem(input: {
   icon: string;
   isFavorite?: boolean;
 }): Promise<Item> {
-  const now = Date.now();
   const id = await generateId('itm');
-  const maxRows = await InfoStackDatabase.query<{ max_order: number | null }>(
-    'SELECT MAX(display_order) AS max_order FROM items WHERE category_id = ?',
-    [input.categoryId],
-  );
-  const nextOrder = (maxRows[0]?.max_order ?? -1) + 1;
-
-  await InfoStackDatabase.runTransaction([
-    {
-      sql: `INSERT INTO items (id, category_id, name, description, icon, is_favorite, display_order, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      params: [
-        id,
-        input.categoryId,
-        input.name.trim(),
-        input.description?.trim() || null,
-        input.icon,
-        input.isFavorite ? 1 : 0,
-        nextOrder,
-        now,
-        now,
-      ],
-    },
-    {
-      sql: 'UPDATE categories SET updated_at = ? WHERE id = ?',
-      params: [now, input.categoryId],
-    },
-  ]);
-
-  return {
-    id,
-    categoryId: input.categoryId,
-    name: input.name.trim(),
-    description: input.description?.trim() || null,
-    icon: input.icon,
-    isFavorite: Boolean(input.isFavorite),
-    displayOrder: nextOrder,
-    createdAt: now,
-    updatedAt: now,
-    fieldCount: 0,
-  };
+  const now = Date.now();
+  return mutateData(draft => {
+    const category = draft.categories.find(c => c.id === input.categoryId);
+    const maxOrder = draft.items
+      .filter(i => i.category_id === input.categoryId)
+      .reduce((max, i) => Math.max(max, i.display_order), -1);
+    const record: StoredItem = {
+      id,
+      category_id: input.categoryId,
+      name: input.name.trim(),
+      description: input.description?.trim() || null,
+      icon: input.icon,
+      is_favorite: input.isFavorite ? 1 : 0,
+      display_order: maxOrder + 1,
+      created_at: now,
+      updated_at: now,
+    };
+    draft.items.push(record);
+    if (category) {
+      category.updated_at = now;
+    }
+    return mapItem(record, 0, category);
+  });
 }
 
 export async function updateItem(
@@ -158,111 +137,105 @@ export async function updateItem(
     isFavorite?: boolean;
   },
 ): Promise<void> {
-  const now = Date.now();
-  const sets: string[] = ['updated_at = ?'];
-  const params: Array<string | number | null> = [now];
-
-  if (updates.categoryId !== undefined) {
-    sets.push('category_id = ?');
-    params.push(updates.categoryId);
-  }
-  if (updates.name !== undefined) {
-    sets.push('name = ?');
-    params.push(updates.name.trim());
-  }
-  if (updates.description !== undefined) {
-    sets.push('description = ?');
-    params.push(updates.description?.trim() || null);
-  }
-  if (updates.icon !== undefined) {
-    sets.push('icon = ?');
-    params.push(updates.icon);
-  }
-  if (updates.isFavorite !== undefined) {
-    sets.push('is_favorite = ?');
-    params.push(updates.isFavorite ? 1 : 0);
-  }
-
-  params.push(id);
-  await InfoStackDatabase.execute(
-    `UPDATE items SET ${sets.join(', ')} WHERE id = ?`,
-    params,
-  );
+  await mutateData(draft => {
+    const target = draft.items.find(i => i.id === id);
+    if (!target) {
+      return;
+    }
+    if (updates.categoryId !== undefined) {
+      target.category_id = updates.categoryId;
+    }
+    if (updates.name !== undefined) {
+      target.name = updates.name.trim();
+    }
+    if (updates.description !== undefined) {
+      target.description = updates.description?.trim() || null;
+    }
+    if (updates.icon !== undefined) {
+      target.icon = updates.icon;
+    }
+    if (updates.isFavorite !== undefined) {
+      target.is_favorite = updates.isFavorite ? 1 : 0;
+    }
+    target.updated_at = Date.now();
+  });
 }
 
 export async function deleteItem(id: string): Promise<void> {
-  await InfoStackDatabase.execute('DELETE FROM items WHERE id = ?', [id]);
+  await mutateData(draft => {
+    draft.items = draft.items.filter(i => i.id !== id);
+    draft.fields = draft.fields.filter(f => f.item_id !== id);
+  });
 }
 
 export async function duplicateItem(id: string): Promise<Item | null> {
-  const source = await getItemById(id);
-  if (!source) {
-    return null;
-  }
-  const sourceFields = await getFieldsByItemId(id);
-  const now = Date.now();
   const newItemId = await generateId('itm');
-  const maxRows = await InfoStackDatabase.query<{ max_order: number | null }>(
-    'SELECT MAX(display_order) AS max_order FROM items WHERE category_id = ?',
-    [source.categoryId],
-  );
-  const nextOrder = (maxRows[0]?.max_order ?? -1) + 1;
+  const now = Date.now();
+  return mutateData(async draft => {
+    const source = draft.items.find(i => i.id === id);
+    if (!source) {
+      return null;
+    }
+    const category = draft.categories.find(c => c.id === source.category_id);
+    const maxOrder = draft.items
+      .filter(i => i.category_id === source.category_id)
+      .reduce((max, i) => Math.max(max, i.display_order), -1);
+    const copyItem: StoredItem = {
+      id: newItemId,
+      category_id: source.category_id,
+      name: `${source.name} (Copy)`,
+      description: source.description,
+      icon: source.icon,
+      is_favorite: 0,
+      display_order: maxOrder + 1,
+      created_at: now,
+      updated_at: now,
+    };
+    draft.items.push(copyItem);
 
-  const statements: TransactionStatement[] = [
-    {
-      sql: `INSERT INTO items (id, category_id, name, description, icon, is_favorite, display_order, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      params: [
-        newItemId,
-        source.categoryId,
-        `${source.name} (Copy)`,
-        source.description,
-        source.icon,
-        0,
-        nextOrder,
-        now,
-        now,
-      ],
-    },
-  ];
+    const sourceFields = draft.fields
+      .filter(f => f.item_id === id)
+      .sort((a, b) => a.display_order - b.display_order);
 
-  for (let i = 0; i < sourceFields.length; i++) {
-    const f = sourceFields[i];
-    const newFieldId = await generateId('fld');
-    const storedValue = f.isSensitive
-      ? await encryptFieldValue(f.value)
-      : f.value;
-    statements.push({
-      sql: `INSERT INTO fields (id, item_id, label, value, field_type, is_sensitive, display_order, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      params: [
-        newFieldId,
-        newItemId,
-        f.label,
-        storedValue,
-        f.fieldType,
-        f.isSensitive ? 1 : 0,
-        i,
-        now,
-        now,
-      ],
-    });
-  }
+    for (let i = 0; i < sourceFields.length; i++) {
+      const f = sourceFields[i];
+      const newFieldId = await generateId('fld');
+      const isSensitive = f.is_sensitive === 1 || f.field_type === 'password';
+      // Keep encrypted ciphertext intact or re-encrypt plain strings safely
+      const value =
+        isSensitive && f.value && !f.value.startsWith('v1:')
+          ? await encryptFieldValue(f.value)
+          : f.value;
+      draft.fields.push({
+        id: newFieldId,
+        item_id: newItemId,
+        label: f.label,
+        value,
+        field_type: f.field_type,
+        is_sensitive: isSensitive ? 1 : 0,
+        display_order: i,
+        created_at: now,
+        updated_at: now,
+      });
+    }
 
-  statements.push({
-    sql: 'UPDATE categories SET updated_at = ? WHERE id = ?',
-    params: [now, source.categoryId],
+    if (category) {
+      category.updated_at = now;
+    }
+    return mapItem(copyItem, sourceFields.length, category);
   });
-
-  await InfoStackDatabase.runTransaction(statements);
-  return getItemById(newItemId);
 }
 
 export async function reorderItems(orderedIds: string[]): Promise<void> {
   const now = Date.now();
-  const statements: TransactionStatement[] = orderedIds.map((id, index) => ({
-    sql: 'UPDATE items SET display_order = ?, updated_at = ? WHERE id = ?',
-    params: [index, now, id],
-  }));
-  await InfoStackDatabase.runTransaction(statements);
+  const orderMap = new Map(orderedIds.map((id, index) => [id, index]));
+  await mutateData(draft => {
+    for (const item of draft.items) {
+      const idx = orderMap.get(item.id);
+      if (idx !== undefined) {
+        item.display_order = idx;
+        item.updated_at = now;
+      }
+    }
+  });
 }

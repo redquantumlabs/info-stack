@@ -359,7 +359,7 @@ export function SettingsScreen() {
               setInfoModal({
                 title: 'Privacy Policy',
                 body:
-                  'InfoStack stores all categories, child items, and custom fields exclusively on your Android device in a local SQLite database.\n\n' +
+                  'InfoStack stores all categories, child items, and custom fields exclusively on your Android device inside local app storage.\n\n' +
                   '• Release builds request no internet permission.\n' +
                   '• Password and sensitive fields are encrypted with AES-256-GCM using a hardware-backed Android Keystore key generated on your device.\n' +
                   '• Encrypted backups use PBKDF2-HMAC-SHA256 (120,000 iterations) + AES-256-GCM.\n' +

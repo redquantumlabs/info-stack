@@ -1,26 +1,5 @@
 import { NativeModules } from 'react-native';
 
-export type SqlParam = string | number | boolean | null;
-
-export interface ExecuteResult {
-  insertId: number;
-  rowsAffected: number;
-}
-
-export interface TransactionStatement {
-  sql: string;
-  params?: SqlParam[];
-}
-
-export interface InfoStackDatabaseNative {
-  execute(sql: string, params?: SqlParam[] | null): Promise<ExecuteResult>;
-  query<T = Record<string, unknown>>(
-    sql: string,
-    params?: SqlParam[] | null,
-  ): Promise<T[]>;
-  runTransaction(statements: TransactionStatement[]): Promise<boolean>;
-}
-
 export interface InfoStackSecurityNative {
   encrypt(plaintext: string): Promise<string>;
   decrypt(payload: string): Promise<string>;
@@ -90,9 +69,6 @@ export interface InfoStackSystemNative {
   shareText(title: string, text: string): Promise<boolean>;
   getAppInfo(): Promise<AppInfo>;
 }
-
-export const InfoStackDatabase =
-  NativeModules.InfoStackDatabase as InfoStackDatabaseNative;
 
 export const InfoStackSecurity =
   NativeModules.InfoStackSecurity as InfoStackSecurityNative;

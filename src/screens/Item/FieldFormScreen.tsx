@@ -181,7 +181,7 @@ export function FieldFormScreen() {
                 Sensitive / Encrypted Field
               </Text>
               <Text style={[styles.secSub, { color: theme.colors.textMuted }]}>
-                Mask by default & encrypt in SQLite
+                Mask by default & encrypt in local storage
               </Text>
             </View>
           </View>

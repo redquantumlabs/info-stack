@@ -8,7 +8,6 @@ import com.facebook.react.uimanager.ViewManager
 class InfoStackPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
     listOf(
-      InfoStackDatabaseModule(reactContext),
       InfoStackSecurityModule(reactContext),
       InfoStackBiometricModule(reactContext),
       InfoStackSystemModule(reactContext),

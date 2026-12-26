@@ -6,11 +6,12 @@ import React from 'react';
 import { NativeModules } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
-NativeModules.InfoStackDatabase = {
-  execute: jest.fn(async () => ({ insertId: 1, rowsAffected: 1 })),
-  query: jest.fn(async () => []),
-  runTransaction: jest.fn(async () => true),
-};
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(async () => null),
+  setItem: jest.fn(async () => undefined),
+  removeItem: jest.fn(async () => undefined),
+}));
+
 NativeModules.InfoStackSecurity = {
   encrypt: jest.fn(async (v: string) => `v1:mock:${v}`),
   decrypt: jest.fn(async (v: string) => v.replace('v1:mock:', '')),
@@ -41,8 +42,13 @@ NativeModules.InfoStackSystem = {
 };
 
 import { useInfoStackStore } from '../src/store/useInfoStackStore';
+import { resetMemoryCache } from '../src/storage/localStore';
 
-test('store initializes cleanly offline with empty database', async () => {
+beforeEach(() => {
+  resetMemoryCache();
+});
+
+test('store initializes cleanly offline with AsyncStorage', async () => {
   await useInfoStackStore.getState().initialize();
   const state = useInfoStackStore.getState();
   expect(state.initialized).toBe(true);

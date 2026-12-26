@@ -9,9 +9,14 @@ import {
   normalizeUrl,
 } from '../src/utils/format';
 
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(async () => null),
+  setItem: jest.fn(async () => undefined),
+  removeItem: jest.fn(async () => undefined),
+}));
+
 jest.mock('react-native', () => ({
   NativeModules: {
-    InfoStackDatabase: { execute: jest.fn(), query: jest.fn(), runTransaction: jest.fn() },
     InfoStackSecurity: {
       encrypt: jest.fn(),
       decrypt: jest.fn(),

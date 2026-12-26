@@ -91,7 +91,6 @@ export interface AppSettings {
   autoLockSeconds: number;
   clipboardClearSeconds: number;
   screenSecurityEnabled: boolean;
-  hasSeenOnboarding: boolean;
   categorySort: SortOption;
   itemSort: SortOption;
 }
