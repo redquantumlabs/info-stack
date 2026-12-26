@@ -142,8 +142,8 @@ export function SettingsScreen() {
   const handleShareApp = async () => {
     try {
       await InfoStackSystem.shareText(
-        'InfoStack',
-        'Check out InfoStack — a clean, offline-first personal information organizer for Android!',
+        'Info Stack',
+        'Check out Info Stack — a clean, offline-first personal information organizer for Android!',
       );
     } catch {
       showToast('Could not open share menu', 'error');
@@ -359,7 +359,7 @@ export function SettingsScreen() {
               setInfoModal({
                 title: 'Privacy Policy',
                 body:
-                  'InfoStack stores all categories, child items, and custom fields exclusively on your Android device inside local app storage.\n\n' +
+                  'Info Stack stores all categories, child items, and custom fields exclusively on your Android device inside local app storage.\n\n' +
                   '• Release builds request no internet permission.\n' +
                   '• Password and sensitive fields are encrypted with AES-256-GCM using a hardware-backed Android Keystore key generated on your device.\n' +
                   '• Encrypted backups use PBKDF2-HMAC-SHA256 (120,000 iterations) + AES-256-GCM.\n' +
@@ -371,13 +371,13 @@ export function SettingsScreen() {
           />
           <SettingRow
             icon={<Info size={19} color={theme.colors.primary} />}
-            title="About InfoStack"
+            title="About Info Stack"
             subtitle={`Version ${versionLabel}`}
             onPress={() =>
               setInfoModal({
-                title: 'About InfoStack',
+                title: 'About Info Stack',
                 body:
-                  `InfoStack — Personal Information Organizer\nVersion: ${versionLabel}\nPackage: ${packageName}\n\n` +
+                  `Info Stack — Personal Information Organizer\nVersion: ${versionLabel}\nPackage: ${packageName}\n\n` +
                   'Organize accounts, banking records, contacts, links, and notes using a flexible Category › Item › Custom Field hierarchy.',
               })
             }
@@ -404,7 +404,7 @@ export function SettingsScreen() {
       <ActionSheetModal
         visible={autoLockSheetOpen}
         title="Auto-Lock Duration"
-        subtitle="Lock InfoStack after staying in background for:"
+        subtitle="Lock Info Stack after staying in background for:"
         actions={autoLockActions}
         onClose={() => setAutoLockSheetOpen(false)}
       />
@@ -420,7 +420,7 @@ export function SettingsScreen() {
       <ConfirmDialog
         visible={clearConfirmOpen}
         title="Clear All Data?"
-        message="This permanently deletes every category, child item, and custom field from InfoStack. Make a backup first if you want to keep your records. This cannot be undone."
+        message="This permanently deletes every category, child item, and custom field from Info Stack. Make a backup first if you want to keep your records. This cannot be undone."
         confirmLabel="Clear Everything"
         destructive
         onCancel={() => setClearConfirmOpen(false)}

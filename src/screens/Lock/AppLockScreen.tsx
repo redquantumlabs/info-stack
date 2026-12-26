@@ -94,7 +94,7 @@ export function AppLockScreen() {
           resizeMode="contain"
         />
         <Text style={[styles.title, { color: theme.colors.text }]}>
-          InfoStack Locked
+          Info Stack Locked
         </Text>
         <Text style={[styles.sub, { color: theme.colors.textMuted }]}>
           Enter your PIN to access your information

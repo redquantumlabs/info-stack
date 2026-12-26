@@ -172,7 +172,7 @@ class InfoStackSecurityModule(reactContext: ReactApplicationContext) :
     try {
       val envelope = JSONObject(envelopeJson)
       if (envelope.optString("format") != "infostack-encrypted-backup") {
-        promise.reject("INVALID_BACKUP", "Not an InfoStack encrypted backup")
+        promise.reject("INVALID_BACKUP", "Not an Info Stack encrypted backup")
         return
       }
       val iterations = envelope.getInt("iterations")

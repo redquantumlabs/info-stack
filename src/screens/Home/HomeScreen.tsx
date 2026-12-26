@@ -139,7 +139,7 @@ export function HomeScreen() {
           />
           <View>
             <Text style={[styles.appName, { color: theme.colors.text }]}>
-              InfoStack
+              Info Stack
             </Text>
             <Text
               style={[styles.greeting, { color: theme.colors.textMuted }]}
@@ -254,7 +254,7 @@ export function HomeScreen() {
         ListEmptyComponent={
           <EmptyState
             icon="folder"
-            title="Start Your InfoStack"
+            title="Start Your Info Stack"
             subtitle="Organize accounts, banking details, notes, and custom records with unlimited categories, items, and fields."
             actionLabel="Create Your First Category"
             onAction={() => stackNav.navigate('CategoryForm', {})}

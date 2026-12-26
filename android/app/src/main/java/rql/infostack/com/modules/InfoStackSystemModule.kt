@@ -71,7 +71,7 @@ class InfoStackSystemModule(reactContext: ReactApplicationContext) :
     try {
       val clipboard =
         reactApplicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-      val clip = ClipData.newPlainText(if (sensitive) "InfoStack Secret" else "InfoStack", text)
+      val clip = ClipData.newPlainText(if (sensitive) "Info Stack Secret" else "Info Stack", text)
       if (sensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         clip.description.extras = PersistableBundle().apply {
           putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)

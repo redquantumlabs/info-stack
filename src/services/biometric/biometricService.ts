@@ -13,7 +13,7 @@ export async function checkBiometricAvailability(): Promise<BiometricAvailabilit
 }
 
 export async function promptBiometricAuth(
-  title = 'Unlock InfoStack',
+  title = 'Unlock Info Stack',
   subtitle = 'Verify your identity to access your vault',
   cancelText = 'Use PIN',
 ): Promise<BiometricAuthResult> {

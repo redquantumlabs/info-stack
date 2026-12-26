@@ -137,7 +137,7 @@ export function validateAndParseBackup(
 
   const data = raw as Partial<BackupPayload>;
   if (data.format !== 'infostack-backup') {
-    throw new Error('This file is not an InfoStack backup.');
+    throw new Error('This file is not an Info Stack backup.');
   }
   if (
     !Array.isArray(data.categories) ||

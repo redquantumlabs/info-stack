@@ -145,7 +145,7 @@ describe('backup validation', () => {
     );
     expect(() =>
       validateAndParseBackup(JSON.stringify({ format: 'other' }), 'x.json', false),
-    ).toThrow('not an InfoStack backup');
+    ).toThrow('not an Info Stack backup');
     expect(() =>
       validateAndParseBackup(
         JSON.stringify({
