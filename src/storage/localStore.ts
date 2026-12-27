@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppSettings, FieldType } from '../types';
+import { AppSettings, FieldEntry, FieldType } from '../types';
 
 export interface StoredCategory {
   id: string;
@@ -28,10 +28,12 @@ export interface StoredItem {
 export interface StoredField {
   id: string;
   item_id: string;
+  card_title?: string | null;
   label: string;
   value: string;
   field_type: FieldType;
   is_sensitive: number;
+  entries?: FieldEntry[];
   display_order: number;
   created_at: number;
   updated_at: number;

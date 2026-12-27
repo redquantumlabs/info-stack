@@ -47,13 +47,28 @@ export interface Item {
   categoryColor?: string;
 }
 
+export interface FieldValueItem {
+  id: string;
+  value: string;
+}
+
+export interface FieldEntry {
+  id: string;
+  label: string;
+  fieldType: FieldType;
+  isSensitive: boolean;
+  values: FieldValueItem[];
+}
+
 export interface Field {
   id: string;
   itemId: string;
+  cardTitle?: string | null;
   label: string;
   value: string;
   fieldType: FieldType;
   isSensitive: boolean;
+  entries?: FieldEntry[];
   displayOrder: number;
   createdAt: number;
   updatedAt: number;
@@ -126,10 +141,12 @@ export interface BackupPayload {
   fields: Array<{
     id: string;
     item_id: string;
+    card_title?: string | null;
     label: string;
     value: string;
     field_type: FieldType;
     is_sensitive: number;
+    entries?: FieldEntry[];
     display_order: number;
     created_at: number;
     updated_at: number;

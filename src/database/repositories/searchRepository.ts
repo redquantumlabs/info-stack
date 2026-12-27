@@ -1,8 +1,9 @@
 import { loadDataSnapshot } from '../../storage/localStore';
 import { SearchFilter, SearchResult } from '../../types';
+import { getStoredFieldEntries } from '../../utils/fieldEntries';
 
 /**
- * Searches categories, child items, field labels, and NON-SENSITIVE field values.
+ * Searches categories, child items, card titles, entry labels, and NON-SENSITIVE entry values.
  * Password / sensitive field values are never matched and never returned in previews.
  */
 export async function searchAll(
@@ -81,17 +82,10 @@ export async function searchAll(
   }
 
   if (filter === 'all' || filter === 'fields') {
-    const matched = data.fields
-      .filter(f => {
-        const sensitive = f.is_sensitive === 1 || f.field_type === 'password';
-        if (f.label.toLowerCase().includes(needle)) {
-          return true;
-        }
-        return !sensitive && f.value.toLowerCase().includes(needle);
-      })
-      .slice(0, 100);
-
-    for (const f of matched) {
+    for (const f of data.fields) {
+      if (results.length >= 150) {
+        break;
+      }
       const item = itemMap.get(f.item_id);
       if (!item) {
         continue;
@@ -100,24 +94,61 @@ export async function searchAll(
       if (!cat) {
         continue;
       }
-      const sensitive = f.is_sensitive === 1 || f.field_type === 'password';
-      const labelMatched = f.label.toLowerCase().includes(needle);
-      results.push({
-        kind: 'field',
-        id: f.id,
-        categoryId: cat.id,
-        categoryName: cat.name,
-        categoryColor: cat.color,
-        categoryIcon: cat.icon,
-        itemId: item.id,
-        itemName: item.name,
-        itemIcon: item.icon,
-        fieldLabel: f.label,
-        fieldValuePreview: sensitive ? '••••••••' : f.value,
-        fieldType: f.field_type,
-        isSensitive: sensitive,
-        matchedIn: labelMatched ? 'label' : 'value',
-      });
+
+      const entries = getStoredFieldEntries(f);
+      const titleMatched = (f.card_title ?? '').toLowerCase().includes(needle);
+      let pushedForCard = false;
+
+      for (const entry of entries) {
+        const sensitive = entry.isSensitive || entry.fieldType === 'password';
+        const labelMatched = entry.label.toLowerCase().includes(needle);
+        const matchingVal = !sensitive
+          ? entry.values.find(v => v.value.toLowerCase().includes(needle))
+          : undefined;
+
+        if (labelMatched || matchingVal) {
+          pushedForCard = true;
+          results.push({
+            kind: 'field',
+            id: f.id,
+            categoryId: cat.id,
+            categoryName: cat.name,
+            categoryColor: cat.color,
+            categoryIcon: cat.icon,
+            itemId: item.id,
+            itemName: item.name,
+            itemIcon: item.icon,
+            fieldLabel: f.card_title
+              ? `${f.card_title} • ${entry.label}`
+              : entry.label,
+            fieldValuePreview: sensitive
+              ? '••••••••'
+              : matchingVal?.value ?? entry.values[0]?.value ?? '',
+            fieldType: entry.fieldType,
+            isSensitive: sensitive,
+            matchedIn: labelMatched ? 'label' : 'value',
+          });
+        }
+      }
+
+      if (!pushedForCard && titleMatched) {
+        results.push({
+          kind: 'field',
+          id: f.id,
+          categoryId: cat.id,
+          categoryName: cat.name,
+          categoryColor: cat.color,
+          categoryIcon: cat.icon,
+          itemId: item.id,
+          itemName: item.name,
+          itemIcon: item.icon,
+          fieldLabel: f.card_title ?? f.label,
+          fieldValuePreview: `${entries.length} ${entries.length === 1 ? 'field' : 'fields'}`,
+          fieldType: entries[0]?.fieldType ?? f.field_type,
+          isSensitive: false,
+          matchedIn: 'label',
+        });
+      }
     }
   }
 

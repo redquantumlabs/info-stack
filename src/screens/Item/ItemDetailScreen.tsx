@@ -17,7 +17,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react-native';
-import { Field, Item, RootStackParamList } from '../../types';
+import { Field, FieldType, Item, RootStackParamList } from '../../types';
 import { useTheme } from '../../context/ThemeContext';
 import { useInfoStackStore } from '../../store/useInfoStackStore';
 import { getItemById } from '../../database/repositories/itemRepository';
@@ -85,14 +85,17 @@ export function ItemDetailScreen() {
     loadData().catch(() => {});
   }, [dataRevision, loadData]);
 
-  const handleCopyField = async (field: Field) => {
-    if (!field.value) {
+  const handleCopyText = async (
+    value: string,
+    label: string,
+    isSecret: boolean,
+  ) => {
+    if (!value) {
       showToast('Nothing to copy', 'info');
       return;
     }
-    const isSecret = field.isSensitive || field.fieldType === 'password';
     const ok = await copyValueToClipboard(
-      field.value,
+      value,
       isSecret,
       settings.clipboardClearSeconds,
     );
@@ -100,7 +103,7 @@ export function ItemDetailScreen() {
       showToast(
         isSecret && settings.clipboardClearSeconds > 0
           ? `Copied (auto-clears in ${settings.clipboardClearSeconds}s)`
-          : `${field.label} copied`,
+          : `${label} copied`,
         'success',
       );
     } else {
@@ -108,14 +111,14 @@ export function ItemDetailScreen() {
     }
   };
 
-  const handleExternalAction = async (field: Field) => {
+  const handleExternalText = async (fieldType: FieldType, value: string) => {
     let ok = false;
-    if (field.fieldType === 'url') {
-      ok = await openUrlSafely(field.value);
-    } else if (field.fieldType === 'email') {
-      ok = await openEmailSafely(field.value);
-    } else if (field.fieldType === 'phone') {
-      ok = await openDialerSafely(field.value);
+    if (fieldType === 'url') {
+      ok = await openUrlSafely(value);
+    } else if (fieldType === 'email') {
+      ok = await openEmailSafely(value);
+    } else if (fieldType === 'phone') {
+      ok = await openDialerSafely(value);
     }
     if (!ok) {
       showToast('No supported app found for this action', 'error');
@@ -141,9 +144,14 @@ export function ItemDetailScreen() {
     const idx = fields.findIndex(f => f.id === menuField.id);
     const list: SheetAction[] = [
       {
-        label: 'Copy Value',
+        label: 'Copy Primary Value',
         icon: <Copy size={18} color={theme.colors.text} />,
-        onPress: () => handleCopyField(menuField),
+        onPress: () =>
+          handleCopyText(
+            menuField.value,
+            menuField.label,
+            menuField.isSensitive || menuField.fieldType === 'password',
+          ),
       },
       {
         label: 'Edit Field',
@@ -287,18 +295,12 @@ export function ItemDetailScreen() {
           <FieldRow
             field={field}
             highlighted={field.id === highlightFieldId}
-            onCopy={() => handleCopyField(field)}
+            onCopyValue={(val, lbl, sec) => handleCopyText(val, lbl, sec)}
             onEdit={() =>
               navigation.navigate('FieldForm', { itemId, fieldId: field.id })
             }
             onMenuPress={() => setMenuField(field)}
-            onOpenExternal={
-              field.fieldType === 'url' ||
-              field.fieldType === 'email' ||
-              field.fieldType === 'phone'
-                ? () => handleExternalAction(field)
-                : undefined
-            }
+            onOpenExternalValue={(type, val) => handleExternalText(type, val)}
           />
         )}
         ListEmptyComponent={

@@ -4,6 +4,7 @@ import {
   Category,
   DashboardStats,
   Field,
+  FieldEntry,
   FieldType,
   Item,
   SortOption,
@@ -88,18 +89,22 @@ interface InfoStackState {
   // Fields
   createField: (input: {
     itemId: string;
+    cardTitle?: string | null;
     label: string;
     value: string;
     fieldType: FieldType;
     isSensitive?: boolean;
+    entries?: FieldEntry[];
   }) => Promise<Field>;
   updateField: (
     id: string,
     updates: {
+      cardTitle?: string | null;
       label: string;
       value: string;
       fieldType: FieldType;
       isSensitive?: boolean;
+      entries?: FieldEntry[];
     },
   ) => Promise<void>;
   deleteField: (id: string) => Promise<void>;
@@ -308,7 +313,13 @@ export const useInfoStackStore = create<InfoStackState>((set, get) => ({
   createField: async input => {
     const created = await fieldRepo.createField(input);
     await get().refreshAll();
-    get().showToast(`Field "${created.label}" added`, 'success');
+    const entryCount = created.entries?.length ?? 1;
+    get().showToast(
+      entryCount > 1
+        ? `Card with ${entryCount} fields added`
+        : `Field "${created.label}" added`,
+      'success',
+    );
     return created;
   },
 

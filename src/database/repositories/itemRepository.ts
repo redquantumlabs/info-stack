@@ -206,13 +206,42 @@ export async function duplicateItem(id: string): Promise<Item | null> {
         isSensitive && f.value && !f.value.startsWith('v1:')
           ? await encryptFieldValue(f.value)
           : f.value;
+
+      let clonedEntries;
+      if (f.entries && f.entries.length > 0) {
+        clonedEntries = [];
+        for (const entry of f.entries) {
+          const entrySensitive =
+            entry.isSensitive || entry.fieldType === 'password';
+          const newEntryId = await generateId('ent');
+          const clonedValues = [];
+          for (const v of entry.values) {
+            const newValId = await generateId('val');
+            const valStr =
+              entrySensitive && v.value && !v.value.startsWith('v1:')
+                ? await encryptFieldValue(v.value)
+                : v.value;
+            clonedValues.push({ id: newValId, value: valStr });
+          }
+          clonedEntries.push({
+            id: newEntryId,
+            label: entry.label,
+            fieldType: entry.fieldType,
+            isSensitive: entrySensitive,
+            values: clonedValues,
+          });
+        }
+      }
+
       draft.fields.push({
         id: newFieldId,
         item_id: newItemId,
+        card_title: f.card_title ?? null,
         label: f.label,
         value,
         field_type: f.field_type,
         is_sensitive: isSensitive ? 1 : 0,
+        entries: clonedEntries,
         display_order: i,
         created_at: now,
         updated_at: now,

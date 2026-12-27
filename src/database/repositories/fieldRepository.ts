@@ -3,34 +3,121 @@ import {
   mutateData,
   StoredField,
 } from '../../storage/localStore';
-import { Field, FieldType } from '../../types';
+import { Field, FieldEntry, FieldType } from '../../types';
 import { generateId } from '../../utils/id';
 import {
   decryptFieldValue,
   encryptFieldValue,
 } from '../../services/encryption/encryptionService';
+import {
+  getCardPrimaryDisplay,
+  getStoredFieldEntries,
+} from '../../utils/fieldEntries';
+
+async function encryptEntries(entries: FieldEntry[]): Promise<FieldEntry[]> {
+  const out: FieldEntry[] = [];
+  for (const entry of entries) {
+    const isSensitive =
+      entry.fieldType === 'password' ? true : Boolean(entry.isSensitive);
+    const encValues = [];
+    for (const v of entry.values) {
+      const storedVal =
+        isSensitive && v.value ? await encryptFieldValue(v.value) : v.value;
+      encValues.push({ id: v.id, value: storedVal });
+    }
+    out.push({
+      id: entry.id,
+      label: entry.label.trim(),
+      fieldType: entry.fieldType,
+      isSensitive,
+      values: encValues.length > 0 ? encValues : [{ id: `${entry.id}_v0`, value: '' }],
+    });
+  }
+  return out;
+}
+
+async function decryptEntries(entries: FieldEntry[]): Promise<FieldEntry[]> {
+  const out: FieldEntry[] = [];
+  for (const entry of entries) {
+    const isSensitive =
+      entry.fieldType === 'password' ? true : Boolean(entry.isSensitive);
+    const decValues = [];
+    for (const v of entry.values) {
+      let plain = v.value;
+      if (isSensitive && plain) {
+        try {
+          plain = await decryptFieldValue(plain);
+        } catch {
+          plain = '';
+        }
+      }
+      decValues.push({ id: v.id, value: plain });
+    }
+    out.push({
+      id: entry.id,
+      label: entry.label,
+      fieldType: entry.fieldType,
+      isSensitive,
+      values: decValues,
+    });
+  }
+  return out;
+}
 
 async function mapFieldDecrypted(row: StoredField): Promise<Field> {
-  const isSensitive = row.is_sensitive === 1 || row.field_type === 'password';
-  let value = row.value;
-  if (isSensitive && value) {
-    try {
-      value = await decryptFieldValue(value);
-    } catch {
-      value = '';
-    }
-  }
+  const rawEntries = getStoredFieldEntries(row);
+  const decryptedEntries = await decryptEntries(rawEntries);
+  const primary = getCardPrimaryDisplay(decryptedEntries);
+
   return {
     id: row.id,
     itemId: row.item_id,
-    label: row.label,
-    value,
-    fieldType: row.field_type,
-    isSensitive,
+    cardTitle: row.card_title ?? null,
+    label: primary.label,
+    value: primary.value,
+    fieldType: primary.fieldType,
+    isSensitive: decryptedEntries.some(e => e.isSensitive),
+    entries: decryptedEntries,
     displayOrder: row.display_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function buildNormalizedEntries(input: {
+  id: string;
+  label: string;
+  value: string;
+  fieldType: FieldType;
+  isSensitive?: boolean;
+  entries?: FieldEntry[];
+}): FieldEntry[] {
+  if (input.entries && input.entries.length > 0) {
+    return input.entries.map((entry, idx) => ({
+      id: entry.id || `${input.id}_e${idx}`,
+      label: entry.label.trim(),
+      fieldType: entry.fieldType,
+      isSensitive:
+        entry.fieldType === 'password' ? true : Boolean(entry.isSensitive),
+      values:
+        entry.values && entry.values.length > 0
+          ? entry.values.map((v, vIdx) => ({
+              id: v.id || `${input.id}_e${idx}_v${vIdx}`,
+              value: v.value,
+            }))
+          : [{ id: `${input.id}_e${idx}_v0`, value: '' }],
+    }));
+  }
+  return [
+    {
+      id: `${input.id}_e0`,
+      label: input.label.trim(),
+      fieldType: input.fieldType,
+      isSensitive:
+        input.fieldType === 'password' ? true : Boolean(input.isSensitive),
+      values: [{ id: `${input.id}_v0`, value: input.value }],
+    },
+  ];
 }
 
 export async function getFieldsByItemId(itemId: string): Promise<Field[]> {
@@ -54,30 +141,36 @@ export async function getFieldById(id: string): Promise<Field | null> {
 
 export async function createField(input: {
   itemId: string;
+  cardTitle?: string | null;
   label: string;
   value: string;
   fieldType: FieldType;
   isSensitive?: boolean;
+  entries?: FieldEntry[];
 }): Promise<Field> {
   const id = await generateId('fld');
   const now = Date.now();
-  const isSensitive =
-    input.fieldType === 'password' ? true : Boolean(input.isSensitive);
-  const storedValue = isSensitive
-    ? await encryptFieldValue(input.value)
-    : input.value;
+  const plainEntries = buildNormalizedEntries({ id, ...input });
+  const encryptedEntries = await encryptEntries(plainEntries);
+  const storedPrimary = getCardPrimaryDisplay(encryptedEntries);
+  const plainPrimary = getCardPrimaryDisplay(plainEntries);
+  const anySensitive = plainEntries.some(e => e.isSensitive);
+  const trimmedCardTitle = input.cardTitle?.trim() || null;
 
   return mutateData(draft => {
     const maxOrder = draft.fields
       .filter(f => f.item_id === input.itemId)
       .reduce((max, f) => Math.max(max, f.display_order), -1);
+
     const record: StoredField = {
       id,
       item_id: input.itemId,
-      label: input.label.trim(),
-      value: storedValue,
-      field_type: input.fieldType,
-      is_sensitive: isSensitive ? 1 : 0,
+      card_title: trimmedCardTitle,
+      label: storedPrimary.label,
+      value: storedPrimary.value,
+      field_type: storedPrimary.fieldType,
+      is_sensitive: anySensitive ? 1 : 0,
+      entries: encryptedEntries,
       display_order: maxOrder + 1,
       created_at: now,
       updated_at: now,
@@ -90,10 +183,12 @@ export async function createField(input: {
     return {
       id,
       itemId: input.itemId,
-      label: record.label,
-      value: input.value,
-      fieldType: input.fieldType,
-      isSensitive,
+      cardTitle: trimmedCardTitle,
+      label: plainPrimary.label,
+      value: plainPrimary.value,
+      fieldType: plainPrimary.fieldType,
+      isSensitive: anySensitive,
+      entries: plainEntries,
       displayOrder: record.display_order,
       createdAt: now,
       updatedAt: now,
@@ -104,17 +199,20 @@ export async function createField(input: {
 export async function updateField(
   id: string,
   updates: {
+    cardTitle?: string | null;
     label: string;
     value: string;
     fieldType: FieldType;
     isSensitive?: boolean;
+    entries?: FieldEntry[];
   },
 ): Promise<void> {
-  const isSensitive =
-    updates.fieldType === 'password' ? true : Boolean(updates.isSensitive);
-  const storedValue = isSensitive
-    ? await encryptFieldValue(updates.value)
-    : updates.value;
+  const plainEntries = buildNormalizedEntries({ id, ...updates });
+  const encryptedEntries = await encryptEntries(plainEntries);
+  const storedPrimary = getCardPrimaryDisplay(encryptedEntries);
+  const anySensitive = plainEntries.some(e => e.isSensitive);
+  const trimmedCardTitle =
+    updates.cardTitle !== undefined ? updates.cardTitle?.trim() || null : undefined;
   const now = Date.now();
 
   await mutateData(draft => {
@@ -122,10 +220,14 @@ export async function updateField(
     if (!target) {
       return;
     }
-    target.label = updates.label.trim();
-    target.value = storedValue;
-    target.field_type = updates.fieldType;
-    target.is_sensitive = isSensitive ? 1 : 0;
+    if (trimmedCardTitle !== undefined) {
+      target.card_title = trimmedCardTitle;
+    }
+    target.label = storedPrimary.label;
+    target.value = storedPrimary.value;
+    target.field_type = storedPrimary.fieldType;
+    target.is_sensitive = anySensitive ? 1 : 0;
+    target.entries = encryptedEntries;
     target.updated_at = now;
 
     const item = draft.items.find(i => i.id === target.item_id);
@@ -155,12 +257,34 @@ export async function duplicateField(id: string): Promise<Field | null> {
   if (!source) {
     return null;
   }
+  const clonedEntries: FieldEntry[] = [];
+  for (const e of source.entries ?? []) {
+    const newEntryId = await generateId('ent');
+    const newValues = [];
+    for (const v of e.values) {
+      const newValId = await generateId('val');
+      newValues.push({ id: newValId, value: v.value });
+    }
+    clonedEntries.push({
+      id: newEntryId,
+      label: e.label,
+      fieldType: e.fieldType,
+      isSensitive: e.isSensitive,
+      values: newValues,
+    });
+  }
+
   return createField({
     itemId: source.itemId,
-    label: `${source.label} (Copy)`,
+    cardTitle: source.cardTitle ? `${source.cardTitle} (Copy)` : null,
+    label: clonedEntries.length > 1 ? source.label : `${source.label} (Copy)`,
     value: source.value,
     fieldType: source.fieldType,
     isSensitive: source.isSensitive,
+    entries:
+      clonedEntries.length > 1
+        ? clonedEntries
+        : clonedEntries.map(e => ({ ...e, label: `${e.label} (Copy)` })),
   });
 }
 

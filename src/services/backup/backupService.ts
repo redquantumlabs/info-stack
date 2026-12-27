@@ -6,8 +6,9 @@ import {
   StoredField,
   StoredItem,
 } from '../../storage/localStore';
-import { BackupPayload, BackupSummary, FieldType } from '../../types';
+import { BackupPayload, BackupSummary, FieldEntry, FieldType } from '../../types';
 import { getBackupFilename } from '../../utils/format';
+import { getStoredFieldEntries } from '../../utils/fieldEntries';
 import {
   decryptBackupPayload,
   decryptFieldValue,
@@ -60,15 +61,39 @@ export async function exportBackup(options: {
 
   const fields: BackupPayload['fields'] = [];
   for (const f of rawFields) {
-    const isSensitive = f.is_sensitive === 1 || f.field_type === 'password';
-    if (!isSensitive) {
-      fields.push({ ...f });
-    } else if (options.includeSecrets) {
-      const plain = f.value ? await decryptFieldValue(f.value) : '';
-      fields.push({ ...f, value: plain, is_sensitive: 1 });
-    } else {
-      fields.push({ ...f, value: '', is_sensitive: 1 });
+    const entries = getStoredFieldEntries(f);
+    const outEntries: FieldEntry[] = [];
+    for (const entry of entries) {
+      const sensitive = entry.isSensitive || entry.fieldType === 'password';
+      const outValues = [];
+      for (const v of entry.values) {
+        if (!sensitive) {
+          outValues.push({ ...v });
+        } else if (options.includeSecrets) {
+          const plain = v.value ? await decryptFieldValue(v.value) : '';
+          outValues.push({ ...v, value: plain });
+        } else {
+          outValues.push({ ...v, value: '' });
+        }
+      }
+      outEntries.push({
+        ...entry,
+        isSensitive: sensitive,
+        values: outValues,
+      });
     }
+
+    const first = outEntries[0];
+    const anySensitive = outEntries.some(e => e.isSensitive);
+    fields.push({
+      ...f,
+      card_title: f.card_title ?? null,
+      label: first?.label ?? f.label,
+      value: first?.values[0]?.value ?? '',
+      field_type: first?.fieldType ?? f.field_type,
+      is_sensitive: anySensitive ? 1 : 0,
+      entries: outEntries,
+    });
   }
 
   const payload: BackupPayload = {
@@ -188,7 +213,19 @@ export function validateAndParseBackup(
     if (!VALID_FIELD_TYPES.includes(f.field_type)) {
       f.field_type = 'text';
     }
-    if (f.is_sensitive === 1 || f.field_type === 'password') {
+    if (Array.isArray(f.entries)) {
+      for (const e of f.entries) {
+        if (!e || typeof e.label !== 'string' || !Array.isArray(e.values)) {
+          throw new Error('Backup contains an invalid multi-field entry.');
+        }
+        if (!VALID_FIELD_TYPES.includes(e.fieldType)) {
+          e.fieldType = 'text';
+        }
+        if (e.isSensitive || e.fieldType === 'password') {
+          sensitiveFieldCount++;
+        }
+      }
+    } else if (f.is_sensitive === 1 || f.field_type === 'password') {
       sensitiveFieldCount++;
     }
   }
@@ -235,16 +272,35 @@ export async function applyRestore(
 ): Promise<void> {
   const encryptedFields: StoredField[] = [];
   for (const f of payload.fields) {
-    const isSensitive = f.is_sensitive === 1 || f.field_type === 'password';
-    const storedValue =
-      isSensitive && f.value ? await encryptFieldValue(f.value) : f.value;
+    const rawEntries = getStoredFieldEntries(f);
+    const encEntries: FieldEntry[] = [];
+    for (const entry of rawEntries) {
+      const sensitive = entry.isSensitive || entry.fieldType === 'password';
+      const encValues = [];
+      for (const v of entry.values) {
+        const storedVal =
+          sensitive && v.value ? await encryptFieldValue(v.value) : v.value;
+        encValues.push({ id: v.id, value: storedVal });
+      }
+      encEntries.push({
+        id: entry.id,
+        label: entry.label,
+        fieldType: entry.fieldType,
+        isSensitive: sensitive,
+        values: encValues,
+      });
+    }
+    const first = encEntries[0];
+    const anySensitive = encEntries.some(e => e.isSensitive);
     encryptedFields.push({
       id: f.id,
       item_id: f.item_id,
-      label: f.label,
-      value: storedValue,
-      field_type: f.field_type,
-      is_sensitive: isSensitive ? 1 : 0,
+      card_title: f.card_title ?? null,
+      label: first?.label ?? f.label,
+      value: first?.values[0]?.value ?? f.value,
+      field_type: first?.fieldType ?? f.field_type,
+      is_sensitive: anySensitive ? 1 : 0,
+      entries: encEntries,
       display_order: Number(f.display_order) || 0,
       created_at: Number(f.created_at) || Date.now(),
       updated_at: Number(f.updated_at) || Date.now(),
@@ -303,10 +359,9 @@ export async function applyRestore(
         mode === 'merge' &&
         existing &&
         f.is_sensitive === 1 &&
-        !f.value &&
         !payload.includesSecrets
       ) {
-        // Preserve existing encrypted secret when merging an unencrypted backup
+        // Preserve existing encrypted secrets when merging an unencrypted backup
         continue;
       }
       fieldMap.set(f.id, f);
