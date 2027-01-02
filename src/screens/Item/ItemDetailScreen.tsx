@@ -11,6 +11,7 @@ import {
   ArrowDown,
   ArrowUp,
   Copy,
+  FolderInput,
   MoreVertical,
   Pencil,
   Star,
@@ -44,6 +45,7 @@ import {
   SheetAction,
 } from '../../components/dialogs/ActionSheetModal';
 import { ConfirmDialog } from '../../components/dialogs/ConfirmDialog';
+import { MoveDestinationModal } from '../../components/dialogs/MoveDestinationModal';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'ItemDetail'>;
 type Route = RouteProp<RootStackParamList, 'ItemDetail'>;
@@ -59,9 +61,11 @@ export function ItemDetailScreen() {
   const showToast = useInfoStackStore(state => state.showToast);
   const toggleItemFavorite = useInfoStackStore(state => state.toggleItemFavorite);
   const duplicateItem = useInfoStackStore(state => state.duplicateItem);
+  const moveItemTo = useInfoStackStore(state => state.moveItem);
   const deleteItem = useInfoStackStore(state => state.deleteItem);
   const reorderItems = useInfoStackStore(state => state.reorderItems);
   const duplicateField = useInfoStackStore(state => state.duplicateField);
+  const moveFieldTo = useInfoStackStore(state => state.moveField);
   const deleteField = useInfoStackStore(state => state.deleteField);
   const reorderFields = useInfoStackStore(state => state.reorderFields);
 
@@ -75,6 +79,8 @@ export function ItemDetailScreen() {
   const [deleteTargetChild, setDeleteTargetChild] = useState<Item | null>(null);
   const [menuField, setMenuField] = useState<Field | null>(null);
   const [deleteTargetField, setDeleteTargetField] = useState<Field | null>(null);
+  const [moveTargetItem, setMoveTargetItem] = useState<Item | null>(null);
+  const [moveTargetField, setMoveTargetField] = useState<Field | null>(null);
 
   const loadData = useCallback(async () => {
     const [loadedItem, loadedChildren, loadedFields, crumb] = await Promise.all([
@@ -185,6 +191,11 @@ export function ItemDetailScreen() {
         onPress: () => duplicateItem(menuChildItem.id),
       },
       {
+        label: 'Move to...',
+        icon: <FolderInput size={18} color={theme.colors.text} />,
+        onPress: () => setMoveTargetItem(menuChildItem),
+      },
+      {
         label: menuChildItem.isFavorite
           ? 'Remove from Favorites'
           : 'Add to Favorites',
@@ -248,6 +259,11 @@ export function ItemDetailScreen() {
         label: 'Duplicate Field',
         icon: <Copy size={18} color={theme.colors.text} />,
         onPress: () => duplicateField(menuField.id),
+      },
+      {
+        label: 'Move to...',
+        icon: <FolderInput size={18} color={theme.colors.text} />,
+        onPress: () => setMoveTargetField(menuField),
       },
     ];
     if (idx > 0) {
@@ -491,6 +507,11 @@ export function ItemDetailScreen() {
             },
           },
           {
+            label: 'Move to...',
+            icon: <FolderInput size={18} color={theme.colors.text} />,
+            onPress: () => setMoveTargetItem(item),
+          },
+          {
             label: 'Delete Item',
             destructive: true,
             icon: <Trash2 size={18} color={theme.colors.danger} />,
@@ -555,6 +576,57 @@ export function ItemDetailScreen() {
             await deleteField(deleteTargetField.id);
           }
           setDeleteTargetField(null);
+        }}
+      />
+
+      <MoveDestinationModal
+        visible={Boolean(moveTargetItem)}
+        title={`Move "${moveTargetItem?.name ?? ''}"`}
+        subtitle="Select a category or child item"
+        movingItemId={moveTargetItem?.id}
+        currentCategoryId={moveTargetItem?.categoryId}
+        currentParentItemId={moveTargetItem?.parentItemId ?? null}
+        onClose={() => setMoveTargetItem(null)}
+        onSelect={async dest => {
+          if (!moveTargetItem) {
+            return;
+          }
+          try {
+            await moveItemTo(moveTargetItem.id, {
+              categoryId: dest.categoryId,
+              parentItemId: dest.itemId ?? null,
+            });
+          } catch (e) {
+            showToast(
+              e instanceof Error ? e.message : 'Could not move item',
+              'error',
+            );
+          }
+        }}
+      />
+
+      <MoveDestinationModal
+        visible={Boolean(moveTargetField)}
+        title={`Move "${moveTargetField?.cardTitle || moveTargetField?.label || ''}"`}
+        subtitle="Select a category or child item"
+        currentCategoryId={moveTargetField?.categoryId ?? item.categoryId}
+        currentParentItemId={moveTargetField?.itemId || item.id}
+        onClose={() => setMoveTargetField(null)}
+        onSelect={async dest => {
+          if (!moveTargetField) {
+            return;
+          }
+          try {
+            await moveFieldTo(moveTargetField.id, {
+              categoryId: dest.itemId ? null : dest.categoryId,
+              itemId: dest.itemId ?? null,
+            });
+          } catch (e) {
+            showToast(
+              e instanceof Error ? e.message : 'Could not move field',
+              'error',
+            );
+          }
         }}
       />
     </ScreenContainer>

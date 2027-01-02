@@ -85,6 +85,10 @@ interface InfoStackState {
   ) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
   duplicateItem: (id: string) => Promise<Item | null>;
+  moveItem: (
+    itemId: string,
+    destination: { categoryId: string; parentItemId?: string | null },
+  ) => Promise<void>;
   toggleItemFavorite: (item: Item) => Promise<void>;
   reorderItems: (orderedIds: string[]) => Promise<void>;
 
@@ -112,6 +116,10 @@ interface InfoStackState {
   ) => Promise<void>;
   deleteField: (id: string) => Promise<void>;
   duplicateField: (id: string) => Promise<Field | null>;
+  moveField: (
+    fieldId: string,
+    destination: { categoryId?: string | null; itemId?: string | null },
+  ) => Promise<void>;
   reorderFields: (
     owner: { itemId?: string; categoryId?: string },
     orderedIds: string[],
@@ -297,6 +305,12 @@ export const useInfoStackStore = create<InfoStackState>((set, get) => ({
     return copy;
   },
 
+  moveItem: async (itemId, destination) => {
+    await itemRepo.moveItem(itemId, destination);
+    await get().refreshAll();
+    get().showToast('Item moved successfully', 'success');
+  },
+
   toggleItemFavorite: async item => {
     const next = !item.isFavorite;
     await itemRepo.updateItem(item.id, { isFavorite: next });
@@ -348,6 +362,12 @@ export const useInfoStackStore = create<InfoStackState>((set, get) => ({
       get().showToast('Field duplicated', 'success');
     }
     return copy;
+  },
+
+  moveField: async (fieldId, destination) => {
+    await fieldRepo.moveField(fieldId, destination);
+    await get().refreshAll();
+    get().showToast('Moved successfully', 'success');
   },
 
   reorderFields: async (owner, orderedIds) => {

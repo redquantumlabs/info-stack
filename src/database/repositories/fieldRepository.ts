@@ -333,6 +333,78 @@ export async function duplicateField(id: string): Promise<Field | null> {
   });
 }
 
+export async function moveField(
+  fieldId: string,
+  destination: { categoryId?: string | null; itemId?: string | null },
+): Promise<void> {
+  const now = Date.now();
+  const nextItemId = destination.itemId ? destination.itemId : '';
+  const nextCategoryId = nextItemId ? null : destination.categoryId ?? null;
+
+  await mutateData(draft => {
+    const target = draft.fields.find(f => f.id === fieldId);
+    if (!target) {
+      return;
+    }
+
+    if (nextItemId) {
+      if (!draft.items.some(i => i.id === nextItemId)) {
+        throw new Error('Destination item was not found.');
+      }
+    } else if (
+      !nextCategoryId ||
+      !draft.categories.some(c => c.id === nextCategoryId)
+    ) {
+      throw new Error('Destination category was not found.');
+    }
+
+    const oldItemId = target.item_id;
+    const oldCategoryId = target.category_id ?? null;
+
+    const siblings = nextItemId
+      ? draft.fields.filter(f => f.id !== fieldId && f.item_id === nextItemId)
+      : draft.fields.filter(
+          f =>
+            f.id !== fieldId &&
+            f.category_id === nextCategoryId &&
+            !f.item_id,
+        );
+    const maxOrder = siblings.reduce(
+      (max, f) => Math.max(max, f.display_order),
+      -1,
+    );
+
+    target.item_id = nextItemId;
+    target.category_id = nextCategoryId;
+    target.display_order = maxOrder + 1;
+    target.updated_at = now;
+
+    if (oldItemId) {
+      const oldItem = draft.items.find(i => i.id === oldItemId);
+      if (oldItem) {
+        oldItem.updated_at = now;
+      }
+    } else if (oldCategoryId) {
+      const oldCat = draft.categories.find(c => c.id === oldCategoryId);
+      if (oldCat) {
+        oldCat.updated_at = now;
+      }
+    }
+
+    if (nextItemId) {
+      const newItem = draft.items.find(i => i.id === nextItemId);
+      if (newItem) {
+        newItem.updated_at = now;
+      }
+    } else if (nextCategoryId) {
+      const newCat = draft.categories.find(c => c.id === nextCategoryId);
+      if (newCat) {
+        newCat.updated_at = now;
+      }
+    }
+  });
+}
+
 export async function reorderFields(
   owner: { itemId?: string; categoryId?: string },
   orderedIds: string[],

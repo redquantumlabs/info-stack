@@ -2,7 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { ArrowUpDown, Copy, Pencil, Star, Trash2 } from 'lucide-react-native';
+import {
+  ArrowUpDown,
+  Copy,
+  FolderInput,
+  Pencil,
+  Star,
+  Trash2,
+} from 'lucide-react-native';
 import { Category, Item, RootStackParamList } from '../../types';
 import { useTheme } from '../../context/ThemeContext';
 import { useInfoStackStore } from '../../store/useInfoStackStore';
@@ -16,6 +23,7 @@ import {
 } from '../../components/dialogs/ActionSheetModal';
 import { ConfirmDialog } from '../../components/dialogs/ConfirmDialog';
 import { SortModal } from '../../components/dialogs/SortModal';
+import { MoveDestinationModal } from '../../components/dialogs/MoveDestinationModal';
 
 type StackNav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -34,10 +42,13 @@ export function FavoritesScreen() {
   );
   const toggleItemFavorite = useInfoStackStore(state => state.toggleItemFavorite);
   const duplicateItem = useInfoStackStore(state => state.duplicateItem);
+  const moveItem = useInfoStackStore(state => state.moveItem);
   const deleteItem = useInfoStackStore(state => state.deleteItem);
+  const showToast = useInfoStackStore(state => state.showToast);
 
   const [menuCategory, setMenuCategory] = useState<Category | null>(null);
   const [menuItem, setMenuItem] = useState<Item | null>(null);
+  const [moveTargetItem, setMoveTargetItem] = useState<Item | null>(null);
   const [deleteTargetItem, setDeleteTargetItem] = useState<Item | null>(null);
   const [sortOpen, setSortOpen] = useState(false);
 
@@ -62,6 +73,11 @@ export function FavoritesScreen() {
         label: 'Duplicate Item',
         icon: <Copy size={18} color={theme.colors.text} />,
         onPress: () => duplicateItem(menuItem.id),
+      },
+      {
+        label: 'Move to...',
+        icon: <FolderInput size={18} color={theme.colors.text} />,
+        onPress: () => setMoveTargetItem(menuItem),
       },
       {
         label: 'Remove from Favorites',
@@ -220,6 +236,32 @@ export function FavoritesScreen() {
           updateSetting('categorySort', option).catch(() => {});
         }}
         onClose={() => setSortOpen(false)}
+      />
+
+      <MoveDestinationModal
+        visible={Boolean(moveTargetItem)}
+        title={`Move "${moveTargetItem?.name ?? ''}"`}
+        subtitle="Select a category or child item"
+        movingItemId={moveTargetItem?.id}
+        currentCategoryId={moveTargetItem?.categoryId}
+        currentParentItemId={moveTargetItem?.parentItemId ?? null}
+        onClose={() => setMoveTargetItem(null)}
+        onSelect={async dest => {
+          if (!moveTargetItem) {
+            return;
+          }
+          try {
+            await moveItem(moveTargetItem.id, {
+              categoryId: dest.categoryId,
+              parentItemId: dest.itemId ?? null,
+            });
+          } catch (e) {
+            showToast(
+              e instanceof Error ? e.message : 'Could not move item',
+              'error',
+            );
+          }
+        }}
       />
     </ScreenContainer>
   );

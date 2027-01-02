@@ -383,6 +383,162 @@ export async function duplicateItem(id: string): Promise<Item | null> {
   });
 }
 
+export async function getAllItemsWithPaths(): Promise<
+  Array<{
+    id: string;
+    categoryId: string;
+    categoryColor: string;
+    name: string;
+    icon: string;
+    path: string;
+    parentItemId: string | null;
+  }>
+> {
+  const data = await loadDataSnapshot();
+  const catMap = new Map(data.categories.map(c => [c.id, c]));
+  const itemMap = new Map(data.items.map(i => [i.id, i]));
+
+  const buildPath = (item: StoredItem): string => {
+    const parts: string[] = [];
+    const seen = new Set<string>();
+    let cur: StoredItem | undefined = item;
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      parts.unshift(cur.name);
+      cur = cur.parent_item_id ? itemMap.get(cur.parent_item_id) : undefined;
+    }
+    const catName = catMap.get(item.category_id)?.name;
+    if (catName) {
+      parts.unshift(catName);
+    }
+    return parts.join('  ›  ');
+  };
+
+  return data.items
+    .map(item => ({
+      id: item.id,
+      categoryId: item.category_id,
+      categoryColor: catMap.get(item.category_id)?.color ?? '#5267E8',
+      name: item.name,
+      icon: item.icon,
+      path: buildPath(item),
+      parentItemId: item.parent_item_id ?? null,
+    }))
+    .sort((a, b) =>
+      a.path.localeCompare(b.path, undefined, { sensitivity: 'base' }),
+    );
+}
+
+export async function getDescendantItemIds(rootItemId: string): Promise<string[]> {
+  const data = await loadDataSnapshot();
+  const result: string[] = [];
+  const seen = new Set<string>([rootItemId]);
+  const queue = [rootItemId];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const child of data.items) {
+      if (child.parent_item_id === current && !seen.has(child.id)) {
+        seen.add(child.id);
+        result.push(child.id);
+        queue.push(child.id);
+      }
+    }
+  }
+  return result;
+}
+
+export async function moveItem(
+  itemId: string,
+  destination: { categoryId: string; parentItemId?: string | null },
+): Promise<void> {
+  const now = Date.now();
+  const nextParentId = destination.parentItemId ?? null;
+
+  await mutateData(draft => {
+    const target = draft.items.find(i => i.id === itemId);
+    if (!target) {
+      return;
+    }
+
+    // Collect item + all descendants to detect cycles and sync category_id
+    const subtreeIds = new Set<string>([itemId]);
+    const queue = [itemId];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const child of draft.items) {
+        if (child.parent_item_id === current && !subtreeIds.has(child.id)) {
+          subtreeIds.add(child.id);
+          queue.push(child.id);
+        }
+      }
+    }
+
+    if (nextParentId && subtreeIds.has(nextParentId)) {
+      throw new Error('Cannot move an item inside itself or its own child.');
+    }
+
+    // Derive target category from parent item when moving under an item
+    let nextCategoryId = destination.categoryId;
+    if (nextParentId) {
+      const parentItem = draft.items.find(i => i.id === nextParentId);
+      if (!parentItem) {
+        throw new Error('Destination item was not found.');
+      }
+      nextCategoryId = parentItem.category_id;
+    } else if (!draft.categories.some(c => c.id === nextCategoryId)) {
+      throw new Error('Destination category was not found.');
+    }
+
+    const oldCategoryId = target.category_id;
+    const oldParentId = target.parent_item_id ?? null;
+
+    const maxOrder = draft.items
+      .filter(
+        i =>
+          i.id !== itemId &&
+          i.category_id === nextCategoryId &&
+          (i.parent_item_id ?? null) === nextParentId,
+      )
+      .reduce((max, i) => Math.max(max, i.display_order), -1);
+
+    target.category_id = nextCategoryId;
+    target.parent_item_id = nextParentId;
+    target.display_order = maxOrder + 1;
+    target.updated_at = now;
+
+    // Keep all nested descendants in sync with the new category
+    if (oldCategoryId !== nextCategoryId) {
+      for (const item of draft.items) {
+        if (item.id !== itemId && subtreeIds.has(item.id)) {
+          item.category_id = nextCategoryId;
+          item.updated_at = now;
+        }
+      }
+    }
+
+    const oldCat = draft.categories.find(c => c.id === oldCategoryId);
+    const newCat = draft.categories.find(c => c.id === nextCategoryId);
+    if (oldCat) {
+      oldCat.updated_at = now;
+    }
+    if (newCat) {
+      newCat.updated_at = now;
+    }
+    if (oldParentId) {
+      const oldParent = draft.items.find(i => i.id === oldParentId);
+      if (oldParent) {
+        oldParent.updated_at = now;
+      }
+    }
+    if (nextParentId) {
+      const newParent = draft.items.find(i => i.id === nextParentId);
+      if (newParent) {
+        newParent.updated_at = now;
+      }
+    }
+  });
+}
+
 export async function reorderItems(orderedIds: string[]): Promise<void> {
   const now = Date.now();
   const orderMap = new Map(orderedIds.map((id, index) => [id, index]));
