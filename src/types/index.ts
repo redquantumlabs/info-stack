@@ -30,11 +30,13 @@ export interface Category {
   createdAt: number;
   updatedAt: number;
   itemCount?: number;
+  directFieldCount?: number;
 }
 
 export interface Item {
   id: string;
   categoryId: string;
+  parentItemId?: string | null;
   name: string;
   description: string | null;
   icon: string;
@@ -43,8 +45,10 @@ export interface Item {
   createdAt: number;
   updatedAt: number;
   fieldCount?: number;
+  childItemCount?: number;
   categoryName?: string;
   categoryColor?: string;
+  parentItemName?: string;
 }
 
 export interface FieldValueItem {
@@ -63,6 +67,7 @@ export interface FieldEntry {
 export interface Field {
   id: string;
   itemId: string;
+  categoryId?: string | null;
   cardTitle?: string | null;
   label: string;
   value: string;
@@ -130,6 +135,7 @@ export interface BackupPayload {
   items: Array<{
     id: string;
     category_id: string;
+    parent_item_id?: string | null;
     name: string;
     description: string | null;
     icon: string;
@@ -141,6 +147,7 @@ export interface BackupPayload {
   fields: Array<{
     id: string;
     item_id: string;
+    category_id?: string | null;
     card_title?: string | null;
     label: string;
     value: string;
@@ -181,10 +188,18 @@ export type RootTabParamList = {
 export type RootStackParamList = {
   MainTabs: undefined;
   CategoryForm: { categoryId?: string } | undefined;
-  CategoryDetail: { categoryId: string };
-  ItemForm: { categoryId?: string; itemId?: string };
+  CategoryDetail: { categoryId: string; highlightFieldId?: string };
+  ItemForm: {
+    categoryId?: string;
+    parentItemId?: string | null;
+    itemId?: string;
+  };
   ItemDetail: { itemId: string; highlightFieldId?: string };
-  FieldForm: { itemId: string; fieldId?: string };
+  FieldForm: {
+    itemId?: string;
+    categoryId?: string;
+    fieldId?: string;
+  };
   PinSetup: { mode: 'enable' | 'change' | 'disable' };
   BackupRestore: undefined;
 };

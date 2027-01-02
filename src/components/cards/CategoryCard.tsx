@@ -20,6 +20,13 @@ export function CategoryCard({
 }: CategoryCardProps) {
   const { theme } = useTheme();
   const count = category.itemCount ?? 0;
+  const directFields = category.directFieldCount ?? 0;
+  const badgeLabel =
+    directFields > 0 && count > 0
+      ? `${count} items • ${directFields} fields`
+      : directFields > 0
+        ? `${directFields} ${directFields === 1 ? 'field' : 'fields'}`
+        : `${count} ${count === 1 ? 'item' : 'items'}`;
 
   return (
     <Pressable
@@ -91,7 +98,7 @@ export function CategoryCard({
           ]}
         >
           <Text style={[styles.badgeText, { color: category.color }]}>
-            {count} {count === 1 ? 'item' : 'items'}
+            {badgeLabel}
           </Text>
         </View>
       </View>

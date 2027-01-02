@@ -66,6 +66,7 @@ interface InfoStackState {
   // Items
   createItem: (input: {
     categoryId: string;
+    parentItemId?: string | null;
     name: string;
     description?: string | null;
     icon: string;
@@ -75,6 +76,7 @@ interface InfoStackState {
     id: string,
     updates: {
       categoryId?: string;
+      parentItemId?: string | null;
       name?: string;
       description?: string | null;
       icon?: string;
@@ -88,7 +90,8 @@ interface InfoStackState {
 
   // Fields
   createField: (input: {
-    itemId: string;
+    itemId?: string;
+    categoryId?: string | null;
     cardTitle?: string | null;
     label: string;
     value: string;
@@ -109,7 +112,10 @@ interface InfoStackState {
   ) => Promise<void>;
   deleteField: (id: string) => Promise<void>;
   duplicateField: (id: string) => Promise<Field | null>;
-  reorderFields: (itemId: string, orderedIds: string[]) => Promise<void>;
+  reorderFields: (
+    owner: { itemId?: string; categoryId?: string },
+    orderedIds: string[],
+  ) => Promise<void>;
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -344,8 +350,8 @@ export const useInfoStackStore = create<InfoStackState>((set, get) => ({
     return copy;
   },
 
-  reorderFields: async (itemId, orderedIds) => {
-    await fieldRepo.reorderFields(itemId, orderedIds);
+  reorderFields: async (owner, orderedIds) => {
+    await fieldRepo.reorderFields(owner, orderedIds);
     await get().refreshAll();
   },
 }));

@@ -32,7 +32,11 @@ function sortCategories(
   }
 }
 
-function mapCategory(row: StoredCategory, itemCount: number): Category {
+function mapCategory(
+  row: StoredCategory,
+  itemCount: number,
+  directFieldCount: number,
+): Category {
   return {
     id: row.id,
     name: row.name,
@@ -44,6 +48,7 @@ function mapCategory(row: StoredCategory, itemCount: number): Category {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     itemCount,
+    directFieldCount,
   };
 }
 
@@ -51,12 +56,21 @@ export async function getAllCategories(
   sort: SortOption = 'custom',
 ): Promise<Category[]> {
   const data = await loadDataSnapshot();
-  const counts = new Map<string, number>();
+  const itemCounts = new Map<string, number>();
   for (const item of data.items) {
-    counts.set(item.category_id, (counts.get(item.category_id) ?? 0) + 1);
+    itemCounts.set(item.category_id, (itemCounts.get(item.category_id) ?? 0) + 1);
+  }
+  const directFieldCounts = new Map<string, number>();
+  for (const field of data.fields) {
+    if (field.category_id && !field.item_id) {
+      directFieldCounts.set(
+        field.category_id,
+        (directFieldCounts.get(field.category_id) ?? 0) + 1,
+      );
+    }
   }
   return sortCategories(data.categories, sort).map(c =>
-    mapCategory(c, counts.get(c.id) ?? 0),
+    mapCategory(c, itemCounts.get(c.id) ?? 0, directFieldCounts.get(c.id) ?? 0),
   );
 }
 
@@ -67,7 +81,10 @@ export async function getCategoryById(id: string): Promise<Category | null> {
     return null;
   }
   const itemCount = data.items.filter(i => i.category_id === id).length;
-  return mapCategory(row, itemCount);
+  const directFieldCount = data.fields.filter(
+    f => f.category_id === id && !f.item_id,
+  ).length;
+  return mapCategory(row, itemCount, directFieldCount);
 }
 
 export async function getFavoriteCategories(
@@ -103,7 +120,7 @@ export async function createCategory(input: {
       updated_at: now,
     };
     draft.categories.push(record);
-    return mapCategory(record, 0);
+    return mapCategory(record, 0, 0);
   });
 }
 
@@ -148,7 +165,9 @@ export async function deleteCategory(id: string): Promise<void> {
     );
     draft.categories = draft.categories.filter(c => c.id !== id);
     draft.items = draft.items.filter(i => i.category_id !== id);
-    draft.fields = draft.fields.filter(f => !removedItemIds.has(f.item_id));
+    draft.fields = draft.fields.filter(
+      f => f.category_id !== id && !removedItemIds.has(f.item_id),
+    );
   });
 }
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   RouteProp,
   useFocusEffect,
@@ -13,14 +13,17 @@ import {
   Copy,
   MoreVertical,
   Pencil,
-  Plus,
   Star,
   Trash2,
 } from 'lucide-react-native';
 import { Field, FieldType, Item, RootStackParamList } from '../../types';
 import { useTheme } from '../../context/ThemeContext';
 import { useInfoStackStore } from '../../store/useInfoStackStore';
-import { getItemById } from '../../database/repositories/itemRepository';
+import {
+  getChildItems,
+  getItemBreadcrumb,
+  getItemById,
+} from '../../database/repositories/itemRepository';
 import { getFieldsByItemId } from '../../database/repositories/fieldRepository';
 import { copyValueToClipboard } from '../../services/clipboard/clipboardService';
 import {
@@ -32,8 +35,10 @@ import { formatDate } from '../../utils/format';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { AppHeader } from '../../components/common/AppHeader';
 import { DynamicIcon } from '../../components/common/DynamicIcon';
+import { ItemCard } from '../../components/cards/ItemCard';
 import { FieldRow } from '../../components/cards/FieldRow';
 import { EmptyState } from '../../components/common/EmptyState';
+import { FabMenu } from '../../components/navigation/FabMenu';
 import {
   ActionSheetModal,
   SheetAction,
@@ -55,25 +60,34 @@ export function ItemDetailScreen() {
   const toggleItemFavorite = useInfoStackStore(state => state.toggleItemFavorite);
   const duplicateItem = useInfoStackStore(state => state.duplicateItem);
   const deleteItem = useInfoStackStore(state => state.deleteItem);
+  const reorderItems = useInfoStackStore(state => state.reorderItems);
   const duplicateField = useInfoStackStore(state => state.duplicateField);
   const deleteField = useInfoStackStore(state => state.deleteField);
   const reorderFields = useInfoStackStore(state => state.reorderFields);
 
   const [item, setItem] = useState<Item | null>(null);
+  const [breadcrumb, setBreadcrumb] = useState('');
+  const [childItems, setChildItems] = useState<Item[]>([]);
   const [fields, setFields] = useState<Field[]>([]);
   const [itemMenuOpen, setItemMenuOpen] = useState(false);
   const [deleteItemOpen, setDeleteItemOpen] = useState(false);
+  const [menuChildItem, setMenuChildItem] = useState<Item | null>(null);
+  const [deleteTargetChild, setDeleteTargetChild] = useState<Item | null>(null);
   const [menuField, setMenuField] = useState<Field | null>(null);
   const [deleteTargetField, setDeleteTargetField] = useState<Field | null>(null);
 
   const loadData = useCallback(async () => {
-    const [loadedItem, loadedFields] = await Promise.all([
+    const [loadedItem, loadedChildren, loadedFields, crumb] = await Promise.all([
       getItemById(itemId),
+      getChildItems(itemId, settings.itemSort),
       getFieldsByItemId(itemId),
+      getItemBreadcrumb(itemId),
     ]);
     setItem(loadedItem);
+    setChildItems(loadedChildren);
     setFields(loadedFields);
-  }, [itemId]);
+    setBreadcrumb(crumb);
+  }, [itemId, settings.itemSort]);
 
   useFocusEffect(
     useCallback(() => {
@@ -125,6 +139,18 @@ export function ItemDetailScreen() {
     }
   };
 
+  const moveChildItem = async (child: Item, dir: -1 | 1) => {
+    const idx = childItems.findIndex(i => i.id === child.id);
+    const nextIdx = idx + dir;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= childItems.length) {
+      return;
+    }
+    const ids = childItems.map(i => i.id);
+    const [moved] = ids.splice(idx, 1);
+    ids.splice(nextIdx, 0, moved);
+    await reorderItems(ids);
+  };
+
   const moveField = async (field: Field, dir: -1 | 1) => {
     const idx = fields.findIndex(f => f.id === field.id);
     const nextIdx = idx + dir;
@@ -134,8 +160,67 @@ export function ItemDetailScreen() {
     const ids = fields.map(f => f.id);
     const [moved] = ids.splice(idx, 1);
     ids.splice(nextIdx, 0, moved);
-    await reorderFields(itemId, ids);
+    await reorderFields({ itemId }, ids);
   };
+
+  const childActions = useMemo<SheetAction[]>(() => {
+    if (!menuChildItem || !item) {
+      return [];
+    }
+    const idx = childItems.findIndex(i => i.id === menuChildItem.id);
+    const actions: SheetAction[] = [
+      {
+        label: 'Edit Item',
+        icon: <Pencil size={18} color={theme.colors.text} />,
+        onPress: () =>
+          navigation.navigate('ItemForm', {
+            categoryId: item.categoryId,
+            parentItemId: item.id,
+            itemId: menuChildItem.id,
+          }),
+      },
+      {
+        label: 'Duplicate Item',
+        icon: <Copy size={18} color={theme.colors.text} />,
+        onPress: () => duplicateItem(menuChildItem.id),
+      },
+      {
+        label: menuChildItem.isFavorite
+          ? 'Remove from Favorites'
+          : 'Add to Favorites',
+        icon: (
+          <Star
+            size={18}
+            color="#F59E0B"
+            fill={menuChildItem.isFavorite ? '#F59E0B' : 'transparent'}
+          />
+        ),
+        onPress: () => toggleItemFavorite(menuChildItem),
+      },
+    ];
+    if (idx > 0) {
+      actions.push({
+        label: 'Move Up',
+        icon: <ArrowUp size={18} color={theme.colors.text} />,
+        onPress: () => moveChildItem(menuChildItem, -1),
+      });
+    }
+    if (idx >= 0 && idx < childItems.length - 1) {
+      actions.push({
+        label: 'Move Down',
+        icon: <ArrowDown size={18} color={theme.colors.text} />,
+        onPress: () => moveChildItem(menuChildItem, 1),
+      });
+    }
+    actions.push({
+      label: 'Delete Item',
+      destructive: true,
+      icon: <Trash2 size={18} color={theme.colors.danger} />,
+      onPress: () => setDeleteTargetChild(menuChildItem),
+    });
+    return actions;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuChildItem, childItems, item, theme]);
 
   const fieldActions = useMemo<SheetAction[]>(() => {
     if (!menuField) {
@@ -205,12 +290,20 @@ export function ItemDetailScreen() {
   }
 
   const accent = item.categoryColor ?? theme.colors.primary;
+  const isEmpty = childItems.length === 0 && fields.length === 0;
+  const summaryParts: string[] = [];
+  if (childItems.length > 0) {
+    summaryParts.push(
+      `${childItems.length} ${childItems.length === 1 ? 'child' : 'children'}`,
+    );
+  }
+  summaryParts.push(`${fields.length} ${fields.length === 1 ? 'field' : 'fields'}`);
 
   return (
     <ScreenContainer withBottomInset>
       <AppHeader
         title={item.name}
-        subtitle={item.categoryName}
+        subtitle={breadcrumb || item.categoryName}
         onBack={() => navigation.goBack()}
         right={
           <>
@@ -229,6 +322,7 @@ export function ItemDetailScreen() {
               onPress={() =>
                 navigation.navigate('ItemForm', {
                   categoryId: item.categoryId,
+                  parentItemId: item.parentItemId ?? null,
                   itemId: item.id,
                 })
               }
@@ -248,78 +342,129 @@ export function ItemDetailScreen() {
         }
       />
 
-      <FlatList
-        data={fields}
-        keyExtractor={field => field.id}
+      <ScrollView
         contentContainerStyle={styles.list}
-        ListHeaderComponent={
-          <View
-            style={[
-              styles.summary,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-              },
-            ]}
-          >
-            <View
-              style={[styles.iconBox, { backgroundColor: `${accent}1F` }]}
-            >
-              <DynamicIcon name={item.icon} size={26} color={accent} />
-            </View>
-            <View style={styles.summaryBody}>
-              <Text style={[styles.summaryTitle, { color: theme.colors.text }]}>
-                {item.name}
-              </Text>
-              {item.description ? (
-                <Text
-                  style={[
-                    styles.summaryDesc,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  {item.description}
-                </Text>
-              ) : null}
-              <Text
-                style={[styles.summaryMeta, { color: theme.colors.textMuted }]}
-              >
-                {fields.length} {fields.length === 1 ? 'field' : 'fields'} •
-                Updated {formatDate(item.updatedAt)}
-              </Text>
-            </View>
+        showsVerticalScrollIndicator={false}
+      >
+        <View
+          style={[
+            styles.summary,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <View style={[styles.iconBox, { backgroundColor: `${accent}1F` }]}>
+            <DynamicIcon name={item.icon} size={26} color={accent} />
           </View>
-        }
-        ItemSeparatorComponent={() => <View style={styles.sep} />}
-        renderItem={({ item: field }) => (
-          <FieldRow
-            field={field}
-            highlighted={field.id === highlightFieldId}
-            onCopyValue={(val, lbl, sec) => handleCopyText(val, lbl, sec)}
-            onEdit={() =>
-              navigation.navigate('FieldForm', { itemId, fieldId: field.id })
-            }
-            onMenuPress={() => setMenuField(field)}
-            onOpenExternalValue={(type, val) => handleExternalText(type, val)}
-          />
-        )}
-        ListEmptyComponent={
+          <View style={styles.summaryBody}>
+            <Text style={[styles.summaryTitle, { color: theme.colors.text }]}>
+              {item.name}
+            </Text>
+            {item.description ? (
+              <Text
+                style={[
+                  styles.summaryDesc,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                {item.description}
+              </Text>
+            ) : null}
+            <Text
+              style={[styles.summaryMeta, { color: theme.colors.textMuted }]}
+            >
+              {summaryParts.join(' • ')} • Updated {formatDate(item.updatedAt)}
+            </Text>
+          </View>
+        </View>
+
+        {isEmpty ? (
           <EmptyState
             icon="plus"
-            title="No Custom Fields Yet"
-            subtitle="Add any field label and value — email, username, password, account number, link, or notes."
-            actionLabel="Add First Field"
+            title="Nothing Added Yet"
+            subtitle="Add labels & values directly inside this item, or create a nested child item."
+            actionLabel="Add Labels & Values"
             onAction={() => navigation.navigate('FieldForm', { itemId })}
+            secondaryLabel="Add Nested Child"
+            onSecondaryAction={() =>
+              navigation.navigate('ItemForm', {
+                categoryId: item.categoryId,
+                parentItemId: item.id,
+              })
+            }
           />
+        ) : null}
+
+        {childItems.length > 0 ? (
+          <View style={styles.section}>
+            <Text
+              style={[styles.sectionTitle, { color: theme.colors.textMuted }]}
+            >
+              Nested Children ({childItems.length})
+            </Text>
+            <View style={styles.stack}>
+              {childItems.map(child => (
+                <ItemCard
+                  key={child.id}
+                  item={child}
+                  accentColor={accent}
+                  onPress={() =>
+                    navigation.push('ItemDetail', { itemId: child.id })
+                  }
+                  onToggleFavorite={() => toggleItemFavorite(child)}
+                  onMenuPress={() => setMenuChildItem(child)}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {fields.length > 0 ? (
+          <View style={styles.section}>
+            <Text
+              style={[styles.sectionTitle, { color: theme.colors.textMuted }]}
+            >
+              Labels & Values ({fields.length})
+            </Text>
+            <View style={styles.stack}>
+              {fields.map(field => (
+                <FieldRow
+                  key={field.id}
+                  field={field}
+                  highlighted={field.id === highlightFieldId}
+                  onCopyValue={(val, lbl, sec) => handleCopyText(val, lbl, sec)}
+                  onEdit={() =>
+                    navigation.navigate('FieldForm', {
+                      itemId,
+                      fieldId: field.id,
+                    })
+                  }
+                  onMenuPress={() => setMenuField(field)}
+                  onOpenExternalValue={(type, val) =>
+                    handleExternalText(type, val)
+                  }
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      <FabMenu
+        canCreateItem
+        primaryLabel="Add Labels & Values"
+        secondaryLabel="Add Nested Child"
+        accentColor={accent}
+        onCreateCategory={() => navigation.navigate('FieldForm', { itemId })}
+        onCreateItem={() =>
+          navigation.navigate('ItemForm', {
+            categoryId: item.categoryId,
+            parentItemId: item.id,
+          })
         }
       />
-
-      <Pressable
-        onPress={() => navigation.navigate('FieldForm', { itemId })}
-        style={[styles.fab, { backgroundColor: accent }]}
-      >
-        <Plus size={26} color="#FFFFFF" />
-      </Pressable>
 
       <ActionSheetModal
         visible={itemMenuOpen}
@@ -331,6 +476,7 @@ export function ItemDetailScreen() {
             onPress: () =>
               navigation.navigate('ItemForm', {
                 categoryId: item.categoryId,
+                parentItemId: item.parentItemId ?? null,
                 itemId: item.id,
               }),
           },
@@ -355,8 +501,15 @@ export function ItemDetailScreen() {
       />
 
       <ActionSheetModal
+        visible={Boolean(menuChildItem)}
+        title={menuChildItem?.name}
+        actions={childActions}
+        onClose={() => setMenuChildItem(null)}
+      />
+
+      <ActionSheetModal
         visible={Boolean(menuField)}
-        title={menuField?.label}
+        title={menuField?.cardTitle || menuField?.label}
         actions={fieldActions}
         onClose={() => setMenuField(null)}
       />
@@ -364,7 +517,7 @@ export function ItemDetailScreen() {
       <ConfirmDialog
         visible={deleteItemOpen}
         title="Delete Item?"
-        message={`Deleting "${item.name}" will permanently delete all ${fields.length} custom fields inside it.`}
+        message={`Deleting "${item.name}" will permanently delete all nested children and fields inside it.`}
         confirmLabel="Delete"
         destructive
         onCancel={() => setDeleteItemOpen(false)}
@@ -376,9 +529,24 @@ export function ItemDetailScreen() {
       />
 
       <ConfirmDialog
+        visible={Boolean(deleteTargetChild)}
+        title="Delete Nested Item?"
+        message={`Deleting "${deleteTargetChild?.name ?? ''}" will permanently remove all its sub-items and fields.`}
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setDeleteTargetChild(null)}
+        onConfirm={async () => {
+          if (deleteTargetChild) {
+            await deleteItem(deleteTargetChild.id);
+          }
+          setDeleteTargetChild(null);
+        }}
+      />
+
+      <ConfirmDialog
         visible={Boolean(deleteTargetField)}
         title="Delete Field?"
-        message={`Remove "${deleteTargetField?.label ?? ''}" from ${item.name}?`}
+        message={`Remove "${deleteTargetField?.cardTitle || deleteTargetField?.label || ''}" from ${item.name}?`}
         confirmLabel="Delete"
         destructive
         onCancel={() => setDeleteTargetField(null)}
@@ -408,7 +576,7 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 18,
     borderWidth: 1,
-    marginBottom: 16,
+    marginBottom: 18,
     gap: 14,
   },
   iconBox: {
@@ -434,22 +602,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 5,
   },
-  sep: {
-    height: 10,
+  section: {
+    marginBottom: 20,
   },
-  fab: {
-    position: 'absolute',
-    right: 20,
-    bottom: 24,
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
+  sectionTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  stack: {
+    gap: 10,
   },
 });

@@ -29,6 +29,7 @@ export function ItemFormScreen() {
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
   const initialCatId = route.params?.categoryId;
+  const initialParentItemId = route.params?.parentItemId ?? null;
   const itemId = route.params?.itemId;
 
   const categories = useInfoStackStore(state => state.categories);
@@ -38,6 +39,10 @@ export function ItemFormScreen() {
   const [categoryId, setCategoryId] = useState(
     initialCatId ?? categories[0]?.id ?? '',
   );
+  const [parentItemId, setParentItemId] = useState<string | null>(
+    initialParentItemId,
+  );
+  const [parentItemName, setParentItemName] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [icon, setIcon] = useState(DEFAULT_ITEM_ICON);
@@ -46,20 +51,32 @@ export function ItemFormScreen() {
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
 
   useEffect(() => {
-    if (!itemId) {
+    if (itemId) {
+      getItemById(itemId)
+        .then(item => {
+          if (item) {
+            setCategoryId(item.categoryId);
+            setParentItemId(item.parentItemId ?? null);
+            setParentItemName(item.parentItemName ?? null);
+            setName(item.name);
+            setDescription(item.description ?? '');
+            setIcon(item.icon);
+          }
+        })
+        .catch(() => {});
       return;
     }
-    getItemById(itemId)
-      .then(item => {
-        if (item) {
-          setCategoryId(item.categoryId);
-          setName(item.name);
-          setDescription(item.description ?? '');
-          setIcon(item.icon);
-        }
-      })
-      .catch(() => { });
-  }, [itemId]);
+    if (initialParentItemId) {
+      getItemById(initialParentItemId)
+        .then(parent => {
+          if (parent) {
+            setCategoryId(parent.categoryId);
+            setParentItemName(parent.name);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [itemId, initialParentItemId]);
 
   const selectedCategory = categories.find(c => c.id === categoryId);
   const accent = selectedCategory?.color ?? theme.colors.primary;
@@ -83,6 +100,7 @@ export function ItemFormScreen() {
       if (itemId) {
         await updateItem(itemId, {
           categoryId,
+          parentItemId,
           name: trimmed,
           description: description.trim() || null,
           icon,
@@ -91,6 +109,7 @@ export function ItemFormScreen() {
       } else {
         const created = await createItem({
           categoryId,
+          parentItemId,
           name: trimmed,
           description: description.trim() || null,
           icon,
@@ -107,54 +126,69 @@ export function ItemFormScreen() {
   return (
     <ScreenContainer withBottomInset>
       <AppHeader
-        title={itemId ? 'Edit Item' : 'New Child Item'}
+        title={
+          itemId
+            ? 'Edit Item'
+            : parentItemId
+              ? 'New Nested Child'
+              : 'New Child Item'
+        }
+        subtitle={
+          parentItemName ? `Inside ${parentItemName}` : selectedCategory?.name
+        }
         onBack={() => navigation.goBack()}
       />
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={[styles.label, { color: theme.colors.textSecondary }]}>
-          Parent Category
-        </Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.catRow}
-        >
-          {categories.map(cat => {
-            const active = cat.id === categoryId;
-            return (
-              <Pressable
-                key={cat.id}
-                onPress={() => setCategoryId(cat.id)}
-                style={[
-                  styles.catChip,
-                  {
-                    backgroundColor: active
-                      ? cat.color
-                      : theme.colors.surface,
-                    borderColor: active ? cat.color : theme.colors.borderStrong,
-                  },
-                ]}
-              >
-                <DynamicIcon
-                  name={cat.icon}
-                  size={15}
-                  color={active ? '#FFFFFF' : cat.color}
-                />
-                <Text
-                  style={[
-                    styles.catChipText,
-                    { color: active ? '#FFFFFF' : theme.colors.text },
-                  ]}
-                >
-                  {cat.name}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        {!parentItemId ? (
+          <>
+            <Text style={[styles.label, { color: theme.colors.textSecondary }]}>
+              Parent Category
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.catRow}
+            >
+              {categories.map(cat => {
+                const active = cat.id === categoryId;
+                return (
+                  <Pressable
+                    key={cat.id}
+                    onPress={() => setCategoryId(cat.id)}
+                    style={[
+                      styles.catChip,
+                      {
+                        backgroundColor: active
+                          ? cat.color
+                          : theme.colors.surface,
+                        borderColor: active
+                          ? cat.color
+                          : theme.colors.borderStrong,
+                      },
+                    ]}
+                  >
+                    <DynamicIcon
+                      name={cat.icon}
+                      size={15}
+                      color={active ? '#FFFFFF' : cat.color}
+                    />
+                    <Text
+                      style={[
+                        styles.catChipText,
+                        { color: active ? '#FFFFFF' : theme.colors.text },
+                      ]}
+                    >
+                      {cat.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </>
+        ) : null}
 
         <AppTextInput
           label="Item Name *"

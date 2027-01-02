@@ -87,6 +87,7 @@ export async function exportBackup(options: {
     const anySensitive = outEntries.some(e => e.isSensitive);
     fields.push({
       ...f,
+      category_id: f.category_id ?? null,
       card_title: f.card_title ?? null,
       label: first?.label ?? f.label,
       value: first?.values[0]?.value ?? '',
@@ -196,6 +197,14 @@ export function validateAndParseBackup(
     itemIds.add(i.id);
   }
 
+  for (const i of data.items) {
+    if (i.parent_item_id && !itemIds.has(i.parent_item_id)) {
+      throw new Error(
+        'Backup contains a nested item referencing a missing parent item.',
+      );
+    }
+  }
+
   let sensitiveFieldCount = 0;
   for (const f of data.fields) {
     if (
@@ -207,7 +216,14 @@ export function validateAndParseBackup(
     ) {
       throw new Error('Backup contains an invalid field entry.');
     }
-    if (!itemIds.has(f.item_id)) {
+    const isDirectCategoryField = !f.item_id && Boolean(f.category_id);
+    if (isDirectCategoryField) {
+      if (!categoryIds.has(f.category_id!)) {
+        throw new Error(
+          'Backup contains a direct field referencing a missing category.',
+        );
+      }
+    } else if (!itemIds.has(f.item_id)) {
       throw new Error('Backup contains a field referencing a missing item.');
     }
     if (!VALID_FIELD_TYPES.includes(f.field_type)) {
@@ -295,6 +311,7 @@ export async function applyRestore(
     encryptedFields.push({
       id: f.id,
       item_id: f.item_id,
+      category_id: f.item_id ? null : f.category_id ?? null,
       card_title: f.card_title ?? null,
       label: first?.label ?? f.label,
       value: first?.values[0]?.value ?? f.value,
@@ -339,6 +356,7 @@ export async function applyRestore(
       itemMap.set(i.id, {
         id: i.id,
         category_id: i.category_id,
+        parent_item_id: i.parent_item_id ?? null,
         name: i.name,
         description: i.description ?? null,
         icon: i.icon || 'file-text',
@@ -361,7 +379,6 @@ export async function applyRestore(
         f.is_sensitive === 1 &&
         !payload.includesSecrets
       ) {
-        // Preserve existing encrypted secrets when merging an unencrypted backup
         continue;
       }
       fieldMap.set(f.id, f);

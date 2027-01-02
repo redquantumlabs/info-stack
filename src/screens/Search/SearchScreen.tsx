@@ -77,11 +77,18 @@ export function SearchScreen() {
       navigation.navigate('CategoryDetail', { categoryId: res.categoryId });
     } else if (res.kind === 'item' && res.itemId) {
       navigation.navigate('ItemDetail', { itemId: res.itemId });
-    } else if (res.kind === 'field' && res.itemId) {
-      navigation.navigate('ItemDetail', {
-        itemId: res.itemId,
-        highlightFieldId: res.id,
-      });
+    } else if (res.kind === 'field') {
+      if (res.itemId) {
+        navigation.navigate('ItemDetail', {
+          itemId: res.itemId,
+          highlightFieldId: res.id,
+        });
+      } else {
+        navigation.navigate('CategoryDetail', {
+          categoryId: res.categoryId,
+          highlightFieldId: res.id,
+        });
+      }
     }
   };
 

@@ -30,7 +30,8 @@ async function encryptEntries(entries: FieldEntry[]): Promise<FieldEntry[]> {
       label: entry.label.trim(),
       fieldType: entry.fieldType,
       isSensitive,
-      values: encValues.length > 0 ? encValues : [{ id: `${entry.id}_v0`, value: '' }],
+      values:
+        encValues.length > 0 ? encValues : [{ id: `${entry.id}_v0`, value: '' }],
     });
   }
   return out;
@@ -72,6 +73,7 @@ async function mapFieldDecrypted(row: StoredField): Promise<Field> {
   return {
     id: row.id,
     itemId: row.item_id,
+    categoryId: row.category_id ?? null,
     cardTitle: row.card_title ?? null,
     label: primary.label,
     value: primary.value,
@@ -130,6 +132,18 @@ export async function getFieldsByItemId(itemId: string): Promise<Field[]> {
   return Promise.all(rows.map(mapFieldDecrypted));
 }
 
+export async function getFieldsByCategoryId(
+  categoryId: string,
+): Promise<Field[]> {
+  const data = await loadDataSnapshot();
+  const rows = data.fields
+    .filter(f => f.category_id === categoryId && !f.item_id)
+    .sort(
+      (a, b) => a.display_order - b.display_order || a.created_at - b.created_at,
+    );
+  return Promise.all(rows.map(mapFieldDecrypted));
+}
+
 export async function getFieldById(id: string): Promise<Field | null> {
   const data = await loadDataSnapshot();
   const row = data.fields.find(f => f.id === id);
@@ -140,7 +154,8 @@ export async function getFieldById(id: string): Promise<Field | null> {
 }
 
 export async function createField(input: {
-  itemId: string;
+  itemId?: string;
+  categoryId?: string | null;
   cardTitle?: string | null;
   label: string;
   value: string;
@@ -150,6 +165,8 @@ export async function createField(input: {
 }): Promise<Field> {
   const id = await generateId('fld');
   const now = Date.now();
+  const itemId = input.itemId ?? '';
+  const categoryId = itemId ? null : input.categoryId ?? null;
   const plainEntries = buildNormalizedEntries({ id, ...input });
   const encryptedEntries = await encryptEntries(plainEntries);
   const storedPrimary = getCardPrimaryDisplay(encryptedEntries);
@@ -158,13 +175,18 @@ export async function createField(input: {
   const trimmedCardTitle = input.cardTitle?.trim() || null;
 
   return mutateData(draft => {
-    const maxOrder = draft.fields
-      .filter(f => f.item_id === input.itemId)
-      .reduce((max, f) => Math.max(max, f.display_order), -1);
+    const siblings = itemId
+      ? draft.fields.filter(f => f.item_id === itemId)
+      : draft.fields.filter(f => f.category_id === categoryId && !f.item_id);
+    const maxOrder = siblings.reduce(
+      (max, f) => Math.max(max, f.display_order),
+      -1,
+    );
 
     const record: StoredField = {
       id,
-      item_id: input.itemId,
+      item_id: itemId,
+      category_id: categoryId,
       card_title: trimmedCardTitle,
       label: storedPrimary.label,
       value: storedPrimary.value,
@@ -176,13 +198,21 @@ export async function createField(input: {
       updated_at: now,
     };
     draft.fields.push(record);
-    const item = draft.items.find(i => i.id === input.itemId);
-    if (item) {
-      item.updated_at = now;
+    if (itemId) {
+      const item = draft.items.find(i => i.id === itemId);
+      if (item) {
+        item.updated_at = now;
+      }
+    } else if (categoryId) {
+      const cat = draft.categories.find(c => c.id === categoryId);
+      if (cat) {
+        cat.updated_at = now;
+      }
     }
     return {
       id,
-      itemId: input.itemId,
+      itemId,
+      categoryId,
       cardTitle: trimmedCardTitle,
       label: plainPrimary.label,
       value: plainPrimary.value,
@@ -230,9 +260,16 @@ export async function updateField(
     target.entries = encryptedEntries;
     target.updated_at = now;
 
-    const item = draft.items.find(i => i.id === target.item_id);
-    if (item) {
-      item.updated_at = now;
+    if (target.item_id) {
+      const item = draft.items.find(i => i.id === target.item_id);
+      if (item) {
+        item.updated_at = now;
+      }
+    } else if (target.category_id) {
+      const cat = draft.categories.find(c => c.id === target.category_id);
+      if (cat) {
+        cat.updated_at = now;
+      }
     }
   });
 }
@@ -245,9 +282,16 @@ export async function deleteField(id: string): Promise<void> {
       return;
     }
     draft.fields = draft.fields.filter(f => f.id !== id);
-    const item = draft.items.find(i => i.id === target.item_id);
-    if (item) {
-      item.updated_at = now;
+    if (target.item_id) {
+      const item = draft.items.find(i => i.id === target.item_id);
+      if (item) {
+        item.updated_at = now;
+      }
+    } else if (target.category_id) {
+      const cat = draft.categories.find(c => c.id === target.category_id);
+      if (cat) {
+        cat.updated_at = now;
+      }
     }
   });
 }
@@ -276,6 +320,7 @@ export async function duplicateField(id: string): Promise<Field | null> {
 
   return createField({
     itemId: source.itemId,
+    categoryId: source.categoryId,
     cardTitle: source.cardTitle ? `${source.cardTitle} (Copy)` : null,
     label: clonedEntries.length > 1 ? source.label : `${source.label} (Copy)`,
     value: source.value,
@@ -289,7 +334,7 @@ export async function duplicateField(id: string): Promise<Field | null> {
 }
 
 export async function reorderFields(
-  itemId: string,
+  owner: { itemId?: string; categoryId?: string },
   orderedIds: string[],
 ): Promise<void> {
   const now = Date.now();
@@ -302,9 +347,16 @@ export async function reorderFields(
         field.updated_at = now;
       }
     }
-    const item = draft.items.find(i => i.id === itemId);
-    if (item) {
-      item.updated_at = now;
+    if (owner.itemId) {
+      const item = draft.items.find(i => i.id === owner.itemId);
+      if (item) {
+        item.updated_at = now;
+      }
+    } else if (owner.categoryId) {
+      const cat = draft.categories.find(c => c.id === owner.categoryId);
+      if (cat) {
+        cat.updated_at = now;
+      }
     }
   });
 }

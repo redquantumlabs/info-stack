@@ -51,7 +51,7 @@ export function FieldFormScreen() {
   const { theme } = useTheme();
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
-  const { itemId, fieldId } = route.params;
+  const { itemId, categoryId, fieldId } = route.params;
 
   const createField = useInfoStackStore(state => state.createField);
   const updateField = useInfoStackStore(state => state.updateField);
@@ -185,7 +185,8 @@ export function FieldFormScreen() {
         });
       } else {
         await createField({
-          itemId,
+          itemId: itemId ?? '',
+          categoryId: itemId ? null : categoryId ?? null,
           cardTitle: cleanCardTitle,
           label: first.label,
           value: first.values[0]?.value ?? '',

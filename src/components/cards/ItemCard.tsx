@@ -25,6 +25,15 @@ export function ItemCard({
   const { theme } = useTheme();
   const color = accentColor ?? item.categoryColor ?? theme.colors.primary;
   const fieldCount = item.fieldCount ?? 0;
+  const childCount = item.childItemCount ?? 0;
+  const metaParts: string[] = [];
+  if (childCount > 0) {
+    metaParts.push(`${childCount} ${childCount === 1 ? 'child' : 'children'}`);
+  }
+  if (fieldCount > 0 || childCount === 0) {
+    metaParts.push(`${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}`);
+  }
+  const metaLabel = metaParts.join(' • ');
 
   return (
     <Pressable
@@ -62,7 +71,7 @@ export function ItemCard({
         ) : null}
         <View style={styles.metaRow}>
           <Text style={[styles.meta, { color: theme.colors.textMuted }]}>
-            {fieldCount} {fieldCount === 1 ? 'field' : 'fields'}
+            {metaLabel}
           </Text>
           {showCategoryBadge && item.categoryName ? (
             <View

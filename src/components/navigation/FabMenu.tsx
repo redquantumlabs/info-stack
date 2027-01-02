@@ -8,15 +8,22 @@ interface FabMenuProps {
   onCreateCategory: () => void;
   onCreateItem: () => void;
   canCreateItem: boolean;
+  primaryLabel?: string;
+  secondaryLabel?: string;
+  accentColor?: string;
 }
 
 export function FabMenu({
   onCreateCategory,
   onCreateItem,
   canCreateItem,
+  primaryLabel = 'New Category',
+  secondaryLabel = 'New Child Item',
+  accentColor,
 }: FabMenuProps) {
   const { theme } = useTheme();
   const [open, setOpen] = useState(false);
+  const fabColor = accentColor ?? theme.colors.primary;
 
   return (
     <>
@@ -49,7 +56,7 @@ export function FabMenu({
                 ]}
               >
                 <Text style={[styles.optionText, { color: theme.colors.text }]}>
-                  New Child Item
+                  {secondaryLabel}
                 </Text>
                 <View
                   style={[
@@ -76,7 +83,7 @@ export function FabMenu({
               ]}
             >
               <Text style={[styles.optionText, { color: theme.colors.text }]}>
-                New Category
+                {primaryLabel}
               </Text>
               <View
                 style={[
@@ -96,7 +103,7 @@ export function FabMenu({
           style={({ pressed }) => [
             styles.fab,
             {
-              backgroundColor: open ? theme.colors.text : theme.colors.primary,
+              backgroundColor: open ? theme.colors.text : fabColor,
               transform: [{ scale: pressed ? 0.94 : 1 }],
             },
           ]}

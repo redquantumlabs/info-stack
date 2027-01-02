@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   RouteProp,
   useFocusEffect,
@@ -14,19 +14,27 @@ import {
   Copy,
   MoreVertical,
   Pencil,
-  Plus,
   Star,
   Trash2,
 } from 'lucide-react-native';
-import { Item, RootStackParamList } from '../../types';
+import { Field, FieldType, Item, RootStackParamList } from '../../types';
 import { useTheme } from '../../context/ThemeContext';
 import { useInfoStackStore } from '../../store/useInfoStackStore';
 import { getItemsByCategory } from '../../database/repositories/itemRepository';
+import { getFieldsByCategoryId } from '../../database/repositories/fieldRepository';
+import { copyValueToClipboard } from '../../services/clipboard/clipboardService';
+import {
+  openDialerSafely,
+  openEmailSafely,
+  openUrlSafely,
+} from '../../utils/actions';
 import { ScreenContainer } from '../../components/common/ScreenContainer';
 import { AppHeader } from '../../components/common/AppHeader';
 import { DynamicIcon } from '../../components/common/DynamicIcon';
 import { ItemCard } from '../../components/cards/ItemCard';
+import { FieldRow } from '../../components/cards/FieldRow';
 import { EmptyState } from '../../components/common/EmptyState';
+import { FabMenu } from '../../components/navigation/FabMenu';
 import {
   ActionSheetModal,
   SheetAction,
@@ -41,11 +49,12 @@ export function CategoryDetailScreen() {
   const { theme } = useTheme();
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
-  const { categoryId } = route.params;
+  const { categoryId, highlightFieldId } = route.params;
 
   const categories = useInfoStackStore(state => state.categories);
   const settings = useInfoStackStore(state => state.settings);
   const dataRevision = useInfoStackStore(state => state.dataRevision);
+  const showToast = useInfoStackStore(state => state.showToast);
   const updateSetting = useInfoStackStore(state => state.updateSetting);
   const toggleCategoryFavorite = useInfoStackStore(
     state => state.toggleCategoryFavorite,
@@ -55,30 +64,80 @@ export function CategoryDetailScreen() {
   const duplicateItem = useInfoStackStore(state => state.duplicateItem);
   const deleteItem = useInfoStackStore(state => state.deleteItem);
   const reorderItems = useInfoStackStore(state => state.reorderItems);
+  const duplicateField = useInfoStackStore(state => state.duplicateField);
+  const deleteField = useInfoStackStore(state => state.deleteField);
+  const reorderFields = useInfoStackStore(state => state.reorderFields);
 
   const category = categories.find(c => c.id === categoryId);
 
   const [items, setItems] = useState<Item[]>([]);
+  const [directFields, setDirectFields] = useState<Field[]>([]);
   const [catMenuOpen, setCatMenuOpen] = useState(false);
   const [deleteCatOpen, setDeleteCatOpen] = useState(false);
   const [menuItem, setMenuItem] = useState<Item | null>(null);
   const [deleteTargetItem, setDeleteTargetItem] = useState<Item | null>(null);
+  const [menuField, setMenuField] = useState<Field | null>(null);
+  const [deleteTargetField, setDeleteTargetField] = useState<Field | null>(null);
   const [sortOpen, setSortOpen] = useState(false);
 
-  const loadItems = useCallback(async () => {
-    const list = await getItemsByCategory(categoryId, settings.itemSort);
-    setItems(list);
+  const loadData = useCallback(async () => {
+    const [loadedItems, loadedFields] = await Promise.all([
+      getItemsByCategory(categoryId, settings.itemSort),
+      getFieldsByCategoryId(categoryId),
+    ]);
+    setItems(loadedItems);
+    setDirectFields(loadedFields);
   }, [categoryId, settings.itemSort]);
 
   useFocusEffect(
     useCallback(() => {
-      loadItems().catch(() => {});
-    }, [loadItems]),
+      loadData().catch(() => {});
+    }, [loadData]),
   );
 
   useEffect(() => {
-    loadItems().catch(() => {});
-  }, [dataRevision, loadItems]);
+    loadData().catch(() => {});
+  }, [dataRevision, loadData]);
+
+  const handleCopyText = async (
+    value: string,
+    label: string,
+    isSecret: boolean,
+  ) => {
+    if (!value) {
+      showToast('Nothing to copy', 'info');
+      return;
+    }
+    const ok = await copyValueToClipboard(
+      value,
+      isSecret,
+      settings.clipboardClearSeconds,
+    );
+    if (ok) {
+      showToast(
+        isSecret && settings.clipboardClearSeconds > 0
+          ? `Copied (auto-clears in ${settings.clipboardClearSeconds}s)`
+          : `${label} copied`,
+        'success',
+      );
+    } else {
+      showToast('Could not copy value', 'error');
+    }
+  };
+
+  const handleExternalText = async (fieldType: FieldType, value: string) => {
+    let ok = false;
+    if (fieldType === 'url') {
+      ok = await openUrlSafely(value);
+    } else if (fieldType === 'email') {
+      ok = await openEmailSafely(value);
+    } else if (fieldType === 'phone') {
+      ok = await openDialerSafely(value);
+    }
+    if (!ok) {
+      showToast('No supported app found for this action', 'error');
+    }
+  };
 
   const moveItem = async (item: Item, dir: -1 | 1) => {
     const idx = items.findIndex(i => i.id === item.id);
@@ -90,6 +149,18 @@ export function CategoryDetailScreen() {
     const [moved] = ids.splice(idx, 1);
     ids.splice(nextIdx, 0, moved);
     await reorderItems(ids);
+  };
+
+  const moveField = async (field: Field, dir: -1 | 1) => {
+    const idx = directFields.findIndex(f => f.id === field.id);
+    const nextIdx = idx + dir;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= directFields.length) {
+      return;
+    }
+    const ids = directFields.map(f => f.id);
+    const [moved] = ids.splice(idx, 1);
+    ids.splice(nextIdx, 0, moved);
+    await reorderFields({ categoryId }, ids);
   };
 
   const itemActions = useMemo<SheetAction[]>(() => {
@@ -147,6 +218,61 @@ export function CategoryDetailScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menuItem, items, theme, categoryId]);
 
+  const fieldActions = useMemo<SheetAction[]>(() => {
+    if (!menuField) {
+      return [];
+    }
+    const idx = directFields.findIndex(f => f.id === menuField.id);
+    const list: SheetAction[] = [
+      {
+        label: 'Copy Primary Value',
+        icon: <Copy size={18} color={theme.colors.text} />,
+        onPress: () =>
+          handleCopyText(
+            menuField.value,
+            menuField.label,
+            menuField.isSensitive || menuField.fieldType === 'password',
+          ),
+      },
+      {
+        label: 'Edit Field',
+        icon: <Pencil size={18} color={theme.colors.text} />,
+        onPress: () =>
+          navigation.navigate('FieldForm', {
+            categoryId,
+            fieldId: menuField.id,
+          }),
+      },
+      {
+        label: 'Duplicate Field',
+        icon: <Copy size={18} color={theme.colors.text} />,
+        onPress: () => duplicateField(menuField.id),
+      },
+    ];
+    if (idx > 0) {
+      list.push({
+        label: 'Move Up',
+        icon: <ArrowUp size={18} color={theme.colors.text} />,
+        onPress: () => moveField(menuField, -1),
+      });
+    }
+    if (idx >= 0 && idx < directFields.length - 1) {
+      list.push({
+        label: 'Move Down',
+        icon: <ArrowDown size={18} color={theme.colors.text} />,
+        onPress: () => moveField(menuField, 1),
+      });
+    }
+    list.push({
+      label: 'Delete Field',
+      destructive: true,
+      icon: <Trash2 size={18} color={theme.colors.danger} />,
+      onPress: () => setDeleteTargetField(menuField),
+    });
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuField, directFields, theme, categoryId]);
+
   if (!category) {
     return (
       <ScreenContainer withBottomInset>
@@ -162,11 +288,22 @@ export function CategoryDetailScreen() {
     );
   }
 
+  const isEmpty = items.length === 0 && directFields.length === 0;
+  const subParts: string[] = [];
+  if (items.length > 0 || directFields.length === 0) {
+    subParts.push(`${items.length} ${items.length === 1 ? 'item' : 'items'}`);
+  }
+  if (directFields.length > 0) {
+    subParts.push(
+      `${directFields.length} ${directFields.length === 1 ? 'field' : 'fields'}`,
+    );
+  }
+
   return (
     <ScreenContainer withBottomInset>
       <AppHeader
         title={category.name}
-        subtitle={`${items.length} ${items.length === 1 ? 'item' : 'items'}`}
+        subtitle={subParts.join(' • ')}
         onBack={() => navigation.goBack()}
         right={
           <>
@@ -181,13 +318,15 @@ export function CategoryDetailScreen() {
                 fill={category.isFavorite ? '#F59E0B' : 'transparent'}
               />
             </Pressable>
-            <Pressable
-              onPress={() => setSortOpen(true)}
-              hitSlop={8}
-              style={styles.headerIcon}
-            >
-              <ArrowUpDown size={19} color={theme.colors.text} />
-            </Pressable>
+            {items.length > 1 ? (
+              <Pressable
+                onPress={() => setSortOpen(true)}
+                hitSlop={8}
+                style={styles.headerIcon}
+              >
+                <ArrowUpDown size={19} color={theme.colors.text} />
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={() => setCatMenuOpen(true)}
               hitSlop={8}
@@ -199,87 +338,130 @@ export function CategoryDetailScreen() {
         }
       />
 
-      <FlatList
-        data={items}
-        keyExtractor={item => item.id}
+      <ScrollView
         contentContainerStyle={styles.list}
-        ListHeaderComponent={
+        showsVerticalScrollIndicator={false}
+      >
+        <View
+          style={[
+            styles.banner,
+            {
+              backgroundColor: `${category.color}14`,
+              borderColor: `${category.color}30`,
+            },
+          ]}
+        >
           <View
             style={[
-              styles.banner,
-              {
-                backgroundColor: `${category.color}14`,
-                borderColor: `${category.color}30`,
-              },
+              styles.bannerIcon,
+              { backgroundColor: `${category.color}26` },
             ]}
           >
-            <View
+            <DynamicIcon
+              name={category.icon}
+              size={26}
+              color={category.color}
+            />
+          </View>
+          <View style={styles.bannerBody}>
+            <Text style={[styles.bannerTitle, { color: theme.colors.text }]}>
+              {category.name}
+            </Text>
+            <Text
               style={[
-                styles.bannerIcon,
-                { backgroundColor: `${category.color}26` },
+                styles.bannerDesc,
+                {
+                  color: category.description
+                    ? theme.colors.textSecondary
+                    : theme.colors.textMuted,
+                },
               ]}
             >
-              <DynamicIcon
-                name={category.icon}
-                size={26}
-                color={category.color}
-              />
-            </View>
-            <View style={styles.bannerBody}>
-              <Text style={[styles.bannerTitle, { color: theme.colors.text }]}>
-                {category.name}
-              </Text>
-              {category.description ? (
-                <Text
-                  style={[
-                    styles.bannerDesc,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  {category.description}
-                </Text>
-              ) : (
-                <Text
-                  style={[styles.bannerDesc, { color: theme.colors.textMuted }]}
-                >
-                  Add child items to organize custom fields inside this category.
-                </Text>
-              )}
-            </View>
+              {category.description ||
+                'Add nested child items or direct labels & values inside this category.'}
+            </Text>
           </View>
-        }
-        ItemSeparatorComponent={() => <View style={styles.sep} />}
-        renderItem={({ item }) => (
-          <ItemCard
-            item={item}
-            accentColor={category.color}
-            onPress={() =>
-              navigation.navigate('ItemDetail', { itemId: item.id })
-            }
-            onToggleFavorite={() => toggleItemFavorite(item)}
-            onMenuPress={() => setMenuItem(item)}
-          />
-        )}
-        ListEmptyComponent={
+        </View>
+
+        {isEmpty ? (
           <EmptyState
-            icon="file-text"
-            title="No Items Yet"
-            subtitle={`Add your first item inside ${category.name} (for example, an account, card, or document).`}
+            icon="folder"
+            title="Choose How to Organize"
+            subtitle={`Add nested child items inside ${category.name}, or store labels & values directly here.`}
             actionLabel="Add Child Item"
             onAction={() => navigation.navigate('ItemForm', { categoryId })}
+            secondaryLabel="Add Labels & Values"
+            onSecondaryAction={() =>
+              navigation.navigate('FieldForm', { categoryId })
+            }
           />
-        }
-      />
+        ) : null}
 
-      <Pressable
-        onPress={() => navigation.navigate('ItemForm', { categoryId })}
-        style={[
-          styles.fab,
-          { backgroundColor: category.color },
-        ]}
-      >
-        <Plus size={26} color="#FFFFFF" />
-      </Pressable>
+        {items.length > 0 ? (
+          <View style={styles.section}>
+            <Text
+              style={[styles.sectionTitle, { color: theme.colors.textMuted }]}
+            >
+              Child Items ({items.length})
+            </Text>
+            <View style={styles.stack}>
+              {items.map(item => (
+                <ItemCard
+                  key={item.id}
+                  item={item}
+                  accentColor={category.color}
+                  onPress={() =>
+                    navigation.navigate('ItemDetail', { itemId: item.id })
+                  }
+                  onToggleFavorite={() => toggleItemFavorite(item)}
+                  onMenuPress={() => setMenuItem(item)}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {directFields.length > 0 ? (
+          <View style={styles.section}>
+            <Text
+              style={[styles.sectionTitle, { color: theme.colors.textMuted }]}
+            >
+              Labels & Values ({directFields.length})
+            </Text>
+            <View style={styles.stack}>
+              {directFields.map(field => (
+                <FieldRow
+                  key={field.id}
+                  field={field}
+                  highlighted={field.id === highlightFieldId}
+                  onCopyValue={(val, lbl, sec) => handleCopyText(val, lbl, sec)}
+                  onEdit={() =>
+                    navigation.navigate('FieldForm', {
+                      categoryId,
+                      fieldId: field.id,
+                    })
+                  }
+                  onMenuPress={() => setMenuField(field)}
+                  onOpenExternalValue={(type, val) =>
+                    handleExternalText(type, val)
+                  }
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      <FabMenu
+        canCreateItem
+        primaryLabel="Add Labels & Values"
+        secondaryLabel="Add Child Item"
+        accentColor={category.color}
+        onCreateCategory={() =>
+          navigation.navigate('FieldForm', { categoryId })
+        }
+        onCreateItem={() => navigation.navigate('ItemForm', { categoryId })}
+      />
 
       <ActionSheetModal
         visible={catMenuOpen}
@@ -308,10 +490,17 @@ export function CategoryDetailScreen() {
         onClose={() => setMenuItem(null)}
       />
 
+      <ActionSheetModal
+        visible={Boolean(menuField)}
+        title={menuField?.cardTitle || menuField?.label}
+        actions={fieldActions}
+        onClose={() => setMenuField(null)}
+      />
+
       <ConfirmDialog
         visible={deleteCatOpen}
         title="Delete Category?"
-        message={`Deleting "${category.name}" will permanently delete all ${items.length} child items and their fields.`}
+        message={`Deleting "${category.name}" will permanently delete all nested items and fields inside it.`}
         confirmLabel="Delete"
         destructive
         onCancel={() => setDeleteCatOpen(false)}
@@ -325,7 +514,7 @@ export function CategoryDetailScreen() {
       <ConfirmDialog
         visible={Boolean(deleteTargetItem)}
         title="Delete Item?"
-        message={`Deleting "${deleteTargetItem?.name ?? ''}" will permanently delete all custom fields inside it.`}
+        message={`Deleting "${deleteTargetItem?.name ?? ''}" will permanently delete all nested sub-items and fields inside it.`}
         confirmLabel="Delete"
         destructive
         onCancel={() => setDeleteTargetItem(null)}
@@ -334,6 +523,21 @@ export function CategoryDetailScreen() {
             await deleteItem(deleteTargetItem.id);
           }
           setDeleteTargetItem(null);
+        }}
+      />
+
+      <ConfirmDialog
+        visible={Boolean(deleteTargetField)}
+        title="Delete Field?"
+        message={`Remove "${deleteTargetField?.cardTitle || deleteTargetField?.label || ''}" from ${category.name}?`}
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setDeleteTargetField(null)}
+        onConfirm={async () => {
+          if (deleteTargetField) {
+            await deleteField(deleteTargetField.id);
+          }
+          setDeleteTargetField(null);
         }}
       />
 
@@ -357,7 +561,7 @@ const styles = StyleSheet.create({
   },
   list: {
     padding: 16,
-    paddingBottom: 100,
+    paddingBottom: 104,
   },
   banner: {
     flexDirection: 'row',
@@ -365,7 +569,7 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 18,
     borderWidth: 1,
-    marginBottom: 16,
+    marginBottom: 18,
     gap: 14,
   },
   bannerIcon: {
@@ -387,22 +591,18 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 2,
   },
-  sep: {
-    height: 10,
+  section: {
+    marginBottom: 20,
   },
-  fab: {
-    position: 'absolute',
-    right: 20,
-    bottom: 24,
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
+  sectionTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  stack: {
+    gap: 10,
   },
 });

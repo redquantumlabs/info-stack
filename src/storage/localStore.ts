@@ -16,6 +16,7 @@ export interface StoredCategory {
 export interface StoredItem {
   id: string;
   category_id: string;
+  parent_item_id?: string | null;
   name: string;
   description: string | null;
   icon: string;
@@ -28,6 +29,7 @@ export interface StoredItem {
 export interface StoredField {
   id: string;
   item_id: string;
+  category_id?: string | null;
   card_title?: string | null;
   label: string;
   value: string;

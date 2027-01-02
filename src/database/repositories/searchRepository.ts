@@ -3,7 +3,8 @@ import { SearchFilter, SearchResult } from '../../types';
 import { getStoredFieldEntries } from '../../utils/fieldEntries';
 
 /**
- * Searches categories, child items, card titles, entry labels, and NON-SENSITIVE entry values.
+ * Searches categories, child items (including nested), direct category fields,
+ * card titles, entry labels, and NON-SENSITIVE entry values.
  * Password / sensitive field values are never matched and never returned in previews.
  */
 export async function searchAll(
@@ -19,6 +20,18 @@ export async function searchAll(
   const catMap = new Map(data.categories.map(c => [c.id, c]));
   const itemMap = new Map(data.items.map(i => [i.id, i]));
   const results: SearchResult[] = [];
+
+  const buildItemPath = (itemId: string): string => {
+    const parts: string[] = [];
+    const seen = new Set<string>();
+    let cur = itemMap.get(itemId);
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      parts.unshift(cur.name);
+      cur = cur.parent_item_id ? itemMap.get(cur.parent_item_id) : undefined;
+    }
+    return parts.join('  ›  ');
+  };
 
   if (filter === 'all' || filter === 'categories') {
     const matched = data.categories
@@ -72,7 +85,7 @@ export async function searchAll(
         categoryColor: cat.color,
         categoryIcon: cat.icon,
         itemId: i.id,
-        itemName: i.name,
+        itemName: buildItemPath(i.id),
         itemIcon: i.icon,
         matchedIn: i.name.toLowerCase().includes(needle)
           ? 'name'
@@ -86,11 +99,9 @@ export async function searchAll(
       if (results.length >= 150) {
         break;
       }
-      const item = itemMap.get(f.item_id);
-      if (!item) {
-        continue;
-      }
-      const cat = catMap.get(item.category_id);
+      const item = f.item_id ? itemMap.get(f.item_id) : undefined;
+      const catId = item ? item.category_id : f.category_id ?? '';
+      const cat = catMap.get(catId);
       if (!cat) {
         continue;
       }
@@ -98,6 +109,7 @@ export async function searchAll(
       const entries = getStoredFieldEntries(f);
       const titleMatched = (f.card_title ?? '').toLowerCase().includes(needle);
       let pushedForCard = false;
+      const itemPath = item ? buildItemPath(item.id) : undefined;
 
       for (const entry of entries) {
         const sensitive = entry.isSensitive || entry.fieldType === 'password';
@@ -115,9 +127,9 @@ export async function searchAll(
             categoryName: cat.name,
             categoryColor: cat.color,
             categoryIcon: cat.icon,
-            itemId: item.id,
-            itemName: item.name,
-            itemIcon: item.icon,
+            itemId: item?.id,
+            itemName: itemPath,
+            itemIcon: item?.icon ?? cat.icon,
             fieldLabel: f.card_title
               ? `${f.card_title} • ${entry.label}`
               : entry.label,
@@ -139,9 +151,9 @@ export async function searchAll(
           categoryName: cat.name,
           categoryColor: cat.color,
           categoryIcon: cat.icon,
-          itemId: item.id,
-          itemName: item.name,
-          itemIcon: item.icon,
+          itemId: item?.id,
+          itemName: itemPath,
+          itemIcon: item?.icon ?? cat.icon,
           fieldLabel: f.card_title ?? f.label,
           fieldValuePreview: `${entries.length} ${entries.length === 1 ? 'field' : 'fields'}`,
           fieldType: entries[0]?.fieldType ?? f.field_type,
